@@ -1,184 +1,146 @@
-.counter {
-  font-size: 16px;
-  padding: 5px 10px;
-  border-radius: 5px;
-  color: var(--accent);
-  background: var(--accent-bg);
-  border: 2px solid transparent;
-  transition: border-color 0.3s;
-  margin-bottom: 24px;
 
-  &:hover {
-    border-color: var(--accent-border);
-  }
-  &:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
+*{box-sizing:border-box}
+body{margin:0;background:#f4f6fa;color:#172033;font-family:Arial,Helvetica,sans-serif}
+button{font:inherit;cursor:pointer}
+.app{min-height:100vh;display:flex;flex-direction:column}
+.site-header{background:#101d35;color:#fff;box-shadow:0 3px 12px #0a193226}
+.header-inner{max-width:1200px;margin:auto;padding:18px 24px 0;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:13px;padding-bottom:17px}
+.brand-logo{width:48px;height:48px;display:grid;place-items:center;background:#243858;border-radius:12px;font-size:27px}
+.brand h1,.brand h3{margin:0;font-size:21px;font-weight:800}
+.brand p{margin:5px 0 0;color:#aebbd0;font-size:10px;letter-spacing:2px;font-weight:700}
+.header-navigation{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex:1;min-width:0}
+.navigation{display:flex;align-items:center;justify-content:flex-end;gap:3px;flex-wrap:wrap}
+.nav-button{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;padding:9px 10px;border:0;border-bottom:3px solid transparent;background:transparent;color:#c6d0df;font-size:12px;font-weight:700;white-space:nowrap;transition:.2s}
+.nav-button:hover,.nav-button.active{color:#facc15}
+.nav-button.active{border-bottom-color:#facc15}
+.admin-nav-button{border-left:1px solid #ffffff59!important;margin-left:5px;padding-left:12px!important;flex-shrink:0}
+.main-content{width:100%;max-width:1200px;margin:0 auto;padding:25px 24px 45px;flex:1}
+.season-label{display:flex;align-items:center;gap:8px;margin-bottom:17px;color:#64718a;font-size:12px;font-weight:700}
+.season-dot{width:8px;height:8px;border-radius:50%;background:#20a66a}
+.content-section{margin-top:30px}
+.section-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:15px}
+.section-heading h2{margin:0;color:#172d50;font-size:20px}
+.live-indicator{color:#d63838;font-size:11px;font-weight:800;letter-spacing:1px}
+.match-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}
+.match-card{padding:18px;border:1px solid #e8ebf1;border-radius:12px;background:#fff;box-shadow:0 3px 10px #14264609}
+.match-card-button{display:block;width:100%;color:inherit;text-align:left;transition:transform .15s,box-shadow .15s}
+.match-card-button:hover{transform:translateY(-2px);box-shadow:0 7px 18px #1426461a}
+.match-card-top,.match-card-bottom{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.match-stage{color:#78849a;font-size:11px;font-weight:700}
+.status-badge{display:inline-block;padding:5px 9px;border-radius:20px;background:#edf0f5;color:#65718a;font-size:10px;font-weight:800;white-space:nowrap}
+.status-badge.live{background:#fdeaea;color:#d63838}
+.status-badge.innings-break{background:#fff2d8;color:#9a6500}
+.status-badge.completed{background:#e5f5eb;color:#21834c}
+.status-badge.upcoming{background:#e8edf7;color:#315b91}
+.match-teams{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;padding:23px 0}
+.match-team{display:flex;flex-direction:column;gap:7px;min-width:0}
+.match-team:last-child{text-align:right}
+.match-team strong{color:#172d50;font-size:15px;overflow-wrap:anywhere}
+.team-score{color:#52627c;font-size:12px;font-weight:700}
+.versus{color:#a2aabd;font-size:11px;font-weight:800}
+.match-card-bottom{padding-top:12px;border-top:1px solid #edf0f4;color:#7b879b;font-size:11px}
+.match-result-text{margin-top:12px;color:#21834c;font-size:12px;font-weight:700}
+.match-view-link{display:block;margin-top:13px;color:#315b91;font-size:12px;font-weight:800;text-align:right}
+.match-details-page{margin-top:10px}
+.back-button{padding:9px 14px;border:1px solid #dce2ec;border-radius:8px;background:#fff;color:#244c78;font-size:13px;font-weight:700}
+.back-button:hover{background:#edf1f7}
+.match-detail-header{margin-top:18px;padding:25px;border-radius:14px;background:linear-gradient(120deg,#172d50,#244c78);color:#fff}
+.match-detail-header>span:first-child{color:#c4d2e6;font-size:12px;font-weight:700}
+.match-detail-header h2{margin:17px 0 12px;font-size:24px;line-height:1.4}
+.match-detail-header p{margin:7px 0;color:#d1dced;font-size:13px}
+.match-detail-header .status-badge{margin-left:10px;vertical-align:middle}
+.detail-result{margin-top:18px;padding-top:14px;border-top:1px solid #ffffff33;color:#f4d28c;font-size:14px;font-weight:700}
+.innings-scorecard{margin-top:22px;padding:20px;border:1px solid #e8ebf1;border-radius:13px;background:#fff;box-shadow:0 3px 10px #14264609}
+.innings-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:22px;padding-bottom:16px;border-bottom:1px solid #edf0f4}
+.innings-heading h3{margin:0;color:#172d50;font-size:19px}
+.innings-heading p{margin:5px 0 0;color:#7b879b;font-size:11px}
+.innings-heading>strong{color:#172d50;font-size:24px}
+.innings-heading>span{color:#64718a;font-size:12px}
+.innings-scorecard h4{margin:22px 0 11px;color:#172d50;font-size:15px}
+.table-wrapper{overflow-x:auto;border:1px solid #e8ebf1;border-radius:12px;background:#fff}
+table{width:100%;border-collapse:collapse;white-space:nowrap}
+th,td{padding:14px 16px;border-bottom:1px solid #edf0f4;text-align:center;font-size:13px}
+th,.innings-scorecard th{background:#172d50;color:#fff;font-size:11px}
+td,.innings-scorecard td{color:#52627c}
+td:first-child,th:first-child{text-align:left}
+td strong{color:#172d50}
+.innings-scorecard th,.innings-scorecard td{padding:12px 13px;font-size:12px}
+.innings-summary{display:flex;justify-content:space-between;gap:10px;padding:13px 3px;color:#64718a;font-size:12px}
+.innings-summary strong{color:#172d50}
+.team-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.team-card{padding:22px;border:1px solid #e8ebf1;border-radius:12px;background:#fff;text-align:center}
+.team-card img,.team-placeholder{width:72px;height:72px;margin:0 auto 12px;border-radius:50%;object-fit:contain}
+.team-placeholder{display:grid;place-items:center;background:#edf1f7;font-size:32px}
+.team-card h3{margin:0;color:#172d50;font-size:16px}
+.team-card p{margin:8px 0 0;color:#7b879b;font-size:12px}
+.team-player-list{margin-top:17px;border-top:1px solid #edf0f4;text-align:left}
+.team-player-list>div{display:flex;justify-content:space-between;gap:8px;padding:10px 0;border-bottom:1px solid #edf0f4;color:#34435b;font-size:12px}
+.team-player-list span{color:#7b879b;font-size:11px}
+.empty-state,.error-state,.empty-season{padding:35px 22px;border:1px dashed #d7deea;border-radius:12px;background:#fff;color:#78849a;text-align:center;font-size:14px}
+.error-state{border-color:#f0caca;color:#a52d2d}
+.error-state h3{margin:0 0 10px}
+.error-state p{overflow-wrap:anywhere}
+.retry-button{padding:9px 16px;border:0;border-radius:7px;background:#172d50;color:#fff}
+.empty-season{margin-top:30px;padding:55px 22px}
+.empty-icon{font-size:48px}
+.empty-season h2{margin:15px 0 10px;color:#172d50}
+.empty-season p{max-width:550px;margin:8px auto;line-height:1.6}
+.site-footer{padding:20px;background:#101d35;color:#aebbd0;text-align:center;font-size:12px}
+.site-footer p{margin:0}
+
+/* Admin Login */
+.admin-login-section{margin-top:35px}
+.admin-login-card{width:100%;max-width:440px;margin:20px auto;padding:36px 34px;border:1px solid #e3e9f1;border-radius:18px;background:#fff;box-shadow:0 12px 35px #101d3514;text-align:center}
+.admin-login-icon{width:64px;height:64px;margin:0 auto 18px;display:grid;place-items:center;border-radius:18px;background:#edf2fa;font-size:32px}
+.admin-login-card h2{margin:0;color:#14243e;font-size:25px;font-weight:800}
+.admin-login-subtitle{margin:9px 0 0;color:#7b879b;font-size:13px}
+.admin-login-form{display:grid;gap:17px;margin-top:28px;text-align:left}
+.admin-field{display:block;color:#263750;font-size:12px;font-weight:700}
+.admin-input{display:block;width:100%;height:47px;margin-top:8px;padding:0 14px;border:1px solid #dce3ed;border-radius:9px;outline:none;background:#f8fafc;color:#172033;font-size:14px;transition:.2s}
+.admin-input::placeholder{color:#a1aaba}
+.admin-input:focus{border-color:#315b91;background:#fff;box-shadow:0 0 0 3px #315b911f}
+.admin-login-error{margin:0;padding:11px;border:1px solid #f3cccc;border-radius:8px;background:#fff1f1;color:#c43131;font-size:12px}
+.admin-login-button{width:100%;min-height:48px;margin-top:3px;border:0;border-radius:9px;background:linear-gradient(120deg,#172d50,#315b91);color:#fff;font-size:14px;font-weight:800;box-shadow:0 5px 12px #172d502e;transition:.2s}
+.admin-login-button:hover{transform:translateY(-2px);box-shadow:0 8px 17px #172d503d}
+.admin-login-button:disabled{opacity:.65;cursor:not-allowed;transform:none}
+.admin-login-footer{margin:23px 0 0;padding-top:17px;border-top:1px solid #edf0f4;color:#9aa5b5;font-size:11px}
+
+/* Admin Dashboard */
+.admin-panel-section{margin-top:30px}
+.admin-panel-section .section-heading{padding-bottom:16px;border-bottom:1px solid #e5eaf1}
+.admin-logout-button{padding:10px 19px;border:0;border-radius:8px;background:#172d50;color:#fff;font-size:13px;font-weight:700}
+.admin-logout-button:hover{background:#315b91}
+.admin-dashboard-card{max-width:650px;margin:25px auto;padding:38px 25px;border:1px solid #e3e9f1;border-radius:16px;background:#fff;box-shadow:0 8px 25px #101d350d;text-align:center}
+.admin-dashboard-icon{width:58px;height:58px;margin:0 auto 17px;display:grid;place-items:center;border-radius:50%;background:#e5f5eb;color:#21834c;font-size:30px;font-weight:800}
+.admin-dashboard-card h3{margin:0;color:#172d50;font-size:23px}
+.admin-dashboard-card p{margin:10px 0 0;color:#78849a;font-size:13px}
+.admin-dashboard-card .admin-success-text{color:#21834c;font-weight:700}
+
+@media(max-width:900px){
+ .header-inner{align-items:flex-start}
+ .header-navigation{width:100%;justify-content:flex-start;flex-wrap:wrap}
+ .navigation{justify-content:flex-start}
 }
-
-.hero {
-  position: relative;
-
-  .base,
-  .framework,
-  .vite {
-    inset-inline: 0;
-    margin: 0 auto;
-  }
-
-  .base {
-    width: 170px;
-    position: relative;
-    z-index: 0;
-  }
-
-  .framework,
-  .vite {
-    position: absolute;
-  }
-
-  .framework {
-    z-index: 1;
-    top: 34px;
-    height: 28px;
-    transform: perspective(2000px) rotateZ(300deg) rotateX(44deg) rotateY(39deg)
-      scale(1.4);
-  }
-
-  .vite {
-    z-index: 0;
-    top: 107px;
-    height: 26px;
-    width: auto;
-    transform: perspective(2000px) rotateZ(300deg) rotateX(40deg) rotateY(39deg)
-      scale(0.8);
-  }
-}
-
-#center {
-  display: flex;
-  flex-direction: column;
-  gap: 25px;
-  place-content: center;
-  place-items: center;
-  flex-grow: 1;
-
-  @media (max-width: 1024px) {
-    padding: 32px 20px 24px;
-    gap: 18px;
-  }
-}
-
-#next-steps {
-  display: flex;
-  border-top: 1px solid var(--border);
-  text-align: left;
-
-  & > div {
-    flex: 1 1 0;
-    padding: 32px;
-    @media (max-width: 1024px) {
-      padding: 24px 20px;
-    }
-  }
-
-  .icon {
-    margin-bottom: 16px;
-    width: 22px;
-    height: 22px;
-  }
-
-  @media (max-width: 1024px) {
-    flex-direction: column;
-    text-align: center;
-  }
-}
-
-#docs {
-  border-right: 1px solid var(--border);
-
-  @media (max-width: 1024px) {
-    border-right: none;
-    border-bottom: 1px solid var(--border);
-  }
-}
-
-#next-steps ul {
-  list-style: none;
-  padding: 0;
-  display: flex;
-  gap: 8px;
-  margin: 32px 0 0;
-
-  .logo {
-    height: 18px;
-  }
-
-  a {
-    color: var(--text-h);
-    font-size: 16px;
-    border-radius: 6px;
-    background: var(--social-bg);
-    display: flex;
-    padding: 6px 12px;
-    align-items: center;
-    gap: 8px;
-    text-decoration: none;
-    transition: box-shadow 0.3s;
-
-    &:hover {
-      box-shadow: var(--shadow);
-    }
-    .button-icon {
-      height: 18px;
-      width: 18px;
-    }
-  }
-
-  @media (max-width: 1024px) {
-    margin-top: 20px;
-    flex-wrap: wrap;
-    justify-content: center;
-
-    li {
-      flex: 1 1 calc(50% - 8px);
-    }
-
-    a {
-      width: 100%;
-      justify-content: center;
-      box-sizing: border-box;
-    }
-  }
-}
-
-#spacer {
-  height: 88px;
-  border-top: 1px solid var(--border);
-  @media (max-width: 1024px) {
-    height: 48px;
-  }
-}
-
-.ticks {
-  position: relative;
-  width: 100%;
-
-  &::before,
-  &::after {
-    content: '';
-    position: absolute;
-    top: -4.5px;
-    border: 5px solid transparent;
-  }
-
-  &::before {
-    left: 0;
-    border-left-color: var(--border);
-  }
-  &::after {
-    right: 0;
-    border-right-color: var(--border);
-  }
+@media(max-width:850px){.team-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){
+ .header-inner{padding:15px 14px 0}
+ .brand h1,.brand h3{font-size:17px}
+ .brand-logo{width:42px;height:42px;font-size:23px}
+ .nav-button{padding:12px 11px;font-size:12px}
+ .main-content{padding:18px 14px 35px}
+ .match-grid,.team-grid{grid-template-columns:1fr}
+ .match-card{padding:15px}
+ .section-heading h2{font-size:18px}
+ .match-card-bottom{align-items:flex-start;flex-direction:column}
+ .match-detail-header{padding:19px}
+ .match-detail-header h2{font-size:20px}
+ .innings-scorecard{padding:14px}
+ .innings-heading h3{font-size:16px}
+ .innings-heading>strong{font-size:21px}
+ .innings-scorecard th,.innings-scorecard td{padding:10px;font-size:11px}
+ th,td{padding:12px;font-size:12px}
+ .admin-login-card{margin:15px auto;padding:28px 20px;border-radius:14px}
+ .admin-login-card h2{font-size:22px}
+ .admin-dashboard-card{padding:30px 18px}
 }
