@@ -292,3 +292,57 @@ button{max-width:100%;}
  .match-card,.innings-scorecard{padding:9px}
  .recent-ball{width:26px;height:26px;flex-basis:26px}
 }
+
+/* Desktop layout refinement: centred content with balanced side gutters */
+@media (min-width: 901px) {
+  .header-inner {
+    width: 100%;
+    max-width: 1200px;
+    margin-left: auto;
+    margin-right: auto;
+    padding-left: 28px;
+    padding-right: 28px;
+  }
+
+  .main-content {
+    width: 100%;
+    max-width: 1200px;
+    margin-left: auto;
+    margin-right: auto;
+    padding: 30px 28px 50px;
+  }
+
+  .content-section,
+  .match-details-page,
+  .admin-panel-section {
+    width: 100%;
+    max-width: 100%;
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  .section-heading {
+    margin-bottom: 18px;
+  }
+
+  .match-grid,
+  .team-grid {
+    gap: 18px;
+  }
+
+  .match-card,
+  .team-card,
+  .innings-scorecard,
+  .admin-box {
+    border-radius: 14px;
+    box-shadow: 0 4px 14px rgba(20, 38, 70, 0.06);
+  }
+}
+
+@media (min-width: 901px) and (max-width: 1180px) {
+  .header-inner,
+  .main-content {
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+}
