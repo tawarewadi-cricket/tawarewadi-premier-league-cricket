@@ -2479,6 +2479,58 @@ function PlayoffSettings({ token, season, matches, onRefresh }) {
   )
 }
 
+// Admin: chune hue season ka sara data delete
+function DeleteSeasonData({ token, seasons, onRefresh }) {
+  const [open, setOpen] = useState(false)
+  const [seasonId, setSeasonId] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [message, messageError, showMessage] = useMessage()
+  const season = seasons.find((item) => String(item.id) === seasonId)
+
+  async function deleteSeason() {
+    if (!season || busy) return
+    const typed = window.prompt(`"${season.season_name}" ka SARA data permanently delete hoga (teams, players, matches, scores). Confirm karne ke liye DELETE likhiye.`)
+    if (typed === null) return
+    if (typed.trim() !== 'DELETE') return showMessage('Delete cancel hua. DELETE sahi se likhiye.', true)
+
+    setBusy(true)
+    showMessage('')
+    try {
+      await callRpc('cricket_admin_delete_season_data', { p_token: token, p_season_id: seasonId }, 'Unable to delete season data.')
+      setSeasonId('')
+      setOpen(false)
+      await onRefresh()
+      showMessage(`${season.season_name} ka data delete ho gaya.`)
+    } catch (err) {
+      showMessage(err.message || 'Unable to delete season data.', true)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="admin-box" style={{ maxWidth: 850, textAlign: 'left', marginTop: 18 }}>
+      <button type="button" style={dangerButtonStyle} disabled={busy}
+        onClick={() => { setOpen(!open); setSeasonId(''); showMessage('') }}>
+        {open ? 'Cancel' : 'Delete All Data'}
+      </button>
+      {open && (
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 12 }}>
+          <select value={seasonId} onChange={(e) => setSeasonId(e.target.value)} className="admin-control" disabled={busy}>
+            <option value="">Season select karein</option>
+            {seasons.map((item) => <option key={item.id} value={String(item.id)}>{item.season_name}</option>)}
+          </select>
+          <button type="button" onClick={deleteSeason} disabled={!season || busy}
+            style={{ ...dangerButtonStyle, ...(!season || busy ? disabledButtonStyle : {}) }}>
+            {busy ? 'Deleting...' : 'Delete Season Data'}
+          </button>
+        </div>
+      )}
+      <MessageBox message={message} isError={messageError} style={{ marginTop: 10 }} />
+    </div>
+  )
+}
+
 function AdminDashboard({ token, activeSeason, seasons, teams, players, matches, innings, results, deliveries, onRefresh, onRefreshLive, onBeginWrite, onEndWrite, onLogout }) {
   const [seasonNumberInput, setSeasonNumberInput] = useState('')
   const [savingSeason, setSavingSeason] = useState(false)
@@ -3204,6 +3256,7 @@ function AdminDashboard({ token, activeSeason, seasons, teams, players, matches,
         )}
         <MessageBox message={message} isError={messageError} style={{ marginTop: 18, padding: 12, lineHeight: 1.5 }} />
       </div>
+      <DeleteSeasonData token={token} seasons={seasons} onRefresh={onRefresh} />
     </section>
   )
 }
