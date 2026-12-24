@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from './supabaseClient'
 import './App.css'
 
@@ -20,8 +20,10 @@ const adminButtonStyle = {
 const dangerButtonStyle = { ...adminButtonStyle, background: '#b83232' }
 const disabledButtonStyle = { opacity: 0.45, cursor: 'not-allowed' }
 const scoreBoxStyle = {
-  padding: 15, borderRadius: 14, color: '#fff',
-  background: 'linear-gradient(145deg, #16263f, #274569)', boxShadow: '0 6px 18px rgba(22, 38, 63, 0.25)',
+  padding: 18, borderRadius: 18, color: '#fff',
+  background: 'linear-gradient(135deg, #15455a 0%, #165e77 55%, #145268 100%)',
+  border: '1px solid rgba(255, 255, 255, 0.12)',
+  boxShadow: '0 14px 32px rgba(11, 22, 48, 0.35)',
 }
 
 const getTeamName = (teams, id) => teams.find((team) => team.id === id)?.team_name || 'Team'
@@ -33,17 +35,25 @@ const byMatchNumber = (a, b) => Number(a.match_number || 0) - Number(b.match_num
 const getMatchInnings = (innings, matchId) =>
   innings.filter((item) => item.match_id === matchId).sort((a, b) => a.innings_number - b.innings_number)
 
+// Cricbuzz jaisa: c Fielder b Bowler, b Bowler, not out ...
 const getDismissal = (delivery, players) => {
   const type = delivery.wicket_type
-  if (!type) return 'Not out'
-  if (['Caught', 'Run Out', 'Stumped'].includes(type) && delivery.fielder_id) {
-    return `${type} · ${getPlayerName(players, delivery.fielder_id)}`
-  }
-  if (['Bowled', 'LBW', 'Hit Wicket', 'Caught and Bowled'].includes(type)) {
-    return `${type} · ${getPlayerName(players, delivery.bowler_id)}`
-  }
-  return type
+  if (!type) return 'not out'
+  const bowler = getPlayerName(players, delivery.bowler_id)
+  const fielder = delivery.fielder_id ? getPlayerName(players, delivery.fielder_id) : ''
+  if (type === 'Bowled') return `b ${bowler}`
+  if (type === 'Caught') return fielder ? `c ${fielder} b ${bowler}` : `c b ${bowler}`
+  if (type === 'Caught and Bowled') return `c & b ${bowler}`
+  if (type === 'LBW') return `lbw b ${bowler}`
+  if (type === 'Stumped') return fielder ? `st ${fielder} b ${bowler}` : `st b ${bowler}`
+  if (type === 'Run Out') return fielder ? `run out (${fielder})` : 'run out'
+  if (type === 'Hit Wicket') return `hit wicket b ${bowler}`
+  return type.toLowerCase()
 }
+
+// playoff match ka naam (Semi Final / Grand Final) dikhane ke liye
+const getStageLabel = (match) =>
+  /semi|final|qualifier|eliminator/i.test(match.match_title || '') ? match.match_title : match.stage || ''
 
 // match jis din start hua wahi date
 function getMatchDate(match, matchInnings, result) {
@@ -107,7 +117,7 @@ function DataTable({ head, rows, empty }) {
 function calculateBatting(deliveries, players) {
   const batting = {}
   const getRow = (id) => batting[id] || (batting[id] = {
-    player_id: id, runs: 0, balls: 0, fours: 0, sixes: 0, dismissal: 'Not out',
+    player_id: id, runs: 0, balls: 0, fours: 0, sixes: 0, dismissal: 'not out',
   })
 
   deliveries.forEach((ball) => {
@@ -131,7 +141,7 @@ function calculateBowling(deliveries) {
   deliveries.forEach((ball) => {
     if (!ball.bowler_id) return
     const row = bowling[ball.bowler_id] || (bowling[ball.bowler_id] = {
-      player_id: ball.bowler_id, runs: 0, wickets: 0, legalBalls: 0, wides: 0, noBalls: 0,
+      player_id: ball.bowler_id, runs: 0, wickets: 0, legalBalls: 0, wides: 0, noBalls: 0, maidens: 0,
     })
     const type = ball.extras_type || 'none'
 
@@ -140,6 +150,19 @@ function calculateBowling(deliveries) {
     if (!['bye', 'leg_bye'].includes(type)) row.runs += Number(ball.total_runs || 0)
     if (ball.is_legal) row.legalBalls++
     if (ball.wicket_type && !['Run Out', 'Retired Hurt'].includes(ball.wicket_type)) row.wickets++
+  })
+
+  // maiden: ek hi bowler ke 6 legal balls aur us over me 0 run (bye / leg bye nahi ginte)
+  const overs = {}
+  deliveries.forEach((ball) => {
+    if (!ball.bowler_id) return
+    const key = `${ball.over_number}|${ball.bowler_id}`
+    const over = overs[key] || (overs[key] = { bowlerId: ball.bowler_id, legalBalls: 0, runs: 0 })
+    if (ball.is_legal) over.legalBalls++
+    if (!['bye', 'leg_bye'].includes(ball.extras_type)) over.runs += Number(ball.total_runs || 0)
+  })
+  Object.values(overs).forEach((over) => {
+    if (over.legalBalls === 6 && over.runs === 0) bowling[over.bowlerId].maidens++
   })
 
   return Object.values(bowling)
@@ -243,7 +266,7 @@ const getRunsForStrike = (ball) =>
 function PlayerRows({ balls, players, strikerId, nonStrikerId, bowlerId }) {
   const batting = calculateBatting(balls, players)
   const bowler = calculateBowling(balls).find((row) => row.player_id === bowlerId)
-  const rowStyle = { display: 'flex', justifyContent: 'space-between', gap: 10, padding: '9px 11px', borderRadius: 8, background: 'rgba(255, 255, 255, 0.09)' }
+  const rowStyle = { display: 'flex', justifyContent: 'space-between', gap: 10, padding: '10px 12px', borderRadius: 10, background: 'rgba(255, 255, 255, 0.08)', border: '1px solid rgba(255, 255, 255, 0.1)' }
 
   return (
     <div style={{ display: 'grid', gap: 4, marginTop: 12, textAlign: 'left', fontSize: 13, color: '#fff' }}>
@@ -327,10 +350,603 @@ function LivePlayers({ inningsItem, deliveries, players }) {
   )
 }
 
+// ===== Super Over aur Match Cancelled =====
+const CANCEL_REASONS = [
+  'Rain', 'Wet outfield', 'Bad light', 'Storm / lightning', 'Unfit pitch or ground',
+  'Power failure', 'Serious player injury', 'Crowd disturbance', 'Team unavailable', 'Other',
+]
+const ExtrasContext = createContext({ extras: {} })
+
+const isTiedMatch = (match, matchInnings) => match?.status === 'Completed' && matchInnings.length === 2 &&
+  Number(matchInnings[0].total_runs) === Number(matchInnings[1].total_runs)
+
+// super over ko normal match jaisi innings aur deliveries me badalta hai
+function getSuperInnings(superOver, index) {
+  const data = superOver.innings[index]
+  const id = `super-${index}`
+  const balls = data.balls.map((ball, i) => ({ ...ball, id: `${id}-${i}`, innings_id: id, sequence_no: i + 1 }))
+  const current = superOver.status === 'live' && index === superOver.innings.length - 1
+  return {
+    balls,
+    inningsItem: {
+      id,
+      innings_number: index + 1,
+      batting_team_id: data.team,
+      total_runs: balls.reduce((sum, ball) => sum + ball.total_runs, 0),
+      wickets: balls.filter((ball) => ball.wicket_type && ball.wicket_type !== 'Retired Hurt').length,
+      legal_balls: balls.filter((ball) => ball.is_legal).length,
+      is_completed: !current,
+      ...(current ? {
+        live_striker_id: superOver.s, live_non_striker_id: superOver.ns,
+        live_bowler_id: superOver.b, live_after_seq: balls.length,
+      } : {}),
+    },
+  }
+}
+
+// innings / super over khatam hua ya nahi
+function finishSuperInnings(data, match) {
+  const index = data.innings.length - 1
+  const { inningsItem } = getSuperInnings(data, index)
+  const firstRuns = index === 1 ? getSuperInnings(data, 0).inningsItem.total_runs : null
+  const ended = inningsItem.wickets >= data.wickets || inningsItem.legal_balls >= data.overs * 6 ||
+    (index === 1 && inningsItem.total_runs > firstRuns)
+  if (!ended) return data
+
+  const battingId = inningsItem.batting_team_id
+  const otherId = battingId === match.team1_id ? match.team2_id : match.team1_id
+  const next = { ...data, s: '', ns: '', b: '' }
+  if (index === 0) return { ...next, innings: [...data.innings, { team: otherId, balls: [] }] }
+  const winnerId = inningsItem.total_runs > firstRuns ? battingId : inningsItem.total_runs < firstRuns ? otherId : null
+  return { ...next, status: 'done', winnerId }
+}
+
+function useMatchExtras() {
+  const [extras, setExtras] = useState({})
+  const [awards, setAwards] = useState({})
+  const reloadAwards = useCallback(async () => {
+    const { data, error } = await supabase.from('cricket_awards').select('award_key, player_id')
+    if (!error) setAwards(Object.fromEntries(data.map((row) => [row.award_key, row.player_id])))
+  }, [])
+  const pending = useRef(0)
+  const version = useRef(0)
+  const queue = useRef(Promise.resolve())
+
+  const reload = useCallback(async () => {
+    const started = version.current
+    const { data, error } = await supabase.from('cricket_match_extras').select('*')
+    if (error || pending.current || started !== version.current) return
+    setExtras(Object.fromEntries(data.map((row) => [row.match_id, row])))
+  }, [])
+
+  useEffect(() => {
+    reload()
+    reloadAwards()
+    const timer = window.setInterval(() => { if (!document.hidden) { reload(); reloadAwards() } }, 2000)
+    return () => window.clearInterval(timer)
+  }, [reload, reloadAwards])
+
+  const saveSuperOver = useCallback((token, matchId, superOver, onError) => {
+    pending.current += 1
+    version.current += 1
+    setExtras((current) => ({ ...current, [matchId]: { ...current[matchId], match_id: matchId, super_over: superOver } }))
+    queue.current = queue.current.then(async () => {
+      let failed = null
+      try {
+        await callRpc('cricket_admin_save_super_over', { p_token: token, p_match_id: matchId, p_data: superOver })
+      } catch (err) {
+        failed = err
+      }
+      pending.current -= 1
+      if (failed) { onError(failed.message || 'Unable to save Super Over.'); reload() }
+    })
+  }, [reload])
+
+  return { extras, reload, saveSuperOver, awards, reloadAwards }
+}
+
+// Live Score / Admin box ke andar: cancel reason
+function ExtrasSummary({ match }) {
+  const row = useContext(ExtrasContext).extras[match.id]
+  if (match.status !== 'Cancelled') return null
+  return (
+    <p style={{ margin: '14px 0 0', textAlign: 'center', fontSize: 15, fontWeight: 800, color: '#fca5a5' }}>
+      Match cancelled{row?.cancel_reason ? `: ${row.cancel_reason}` : ''}
+    </p>
+  )
+}
+
+const useSuperOver = (match) => {
+  const superOver = useContext(ExtrasContext).extras[match.id]?.super_over
+  return match.status === 'Completed' && superOver?.v === 2 && superOver.innings ? superOver : null
+}
+
+// normal match jaisa score box
+function SuperOverBox({ match, teams, players }) {
+  const superOver = useSuperOver(match)
+  if (!superOver) return null
+
+  const index = superOver.innings.length - 1
+  const { inningsItem, balls } = getSuperInnings(superOver, index)
+  const first = index === 1 ? getSuperInnings(superOver, 0).inningsItem : null
+  const rowStyle = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }
+
+  return (
+    <div style={{ ...scoreBoxStyle, marginBottom: 14 }}>
+      <h3 style={{ margin: '0 0 12px', textAlign: 'center', fontSize: 18, color: '#fff' }}>
+        SUPER OVER{superOver.status === 'live' ? ' · LIVE' : ''}
+      </h3>
+      {first && (
+        <div style={{ ...rowStyle, fontSize: 13, color: '#c3d4ea', marginBottom: 8 }}>
+          <span>{getTeamName(teams, first.batting_team_id)}</span>
+          <span>{first.total_runs}/{first.wickets} ({getOvers(first.legal_balls)})</span>
+        </div>
+      )}
+      <div style={{ ...rowStyle, borderTop: '1px solid rgba(255, 255, 255, 0.2)', paddingTop: 10 }}>
+        <strong style={{ fontSize: 17 }}>{getTeamName(teams, inningsItem.batting_team_id)}</strong>
+        <span style={{ fontSize: 34, fontWeight: 900, color: '#fff' }}>{inningsItem.total_runs}/{inningsItem.wickets}</span>
+      </div>
+      <div style={{ ...rowStyle, marginTop: 4, fontSize: 12, color: '#c3d4ea' }}>
+        <span>{first ? `Target: ${first.total_runs + 1}` : ''}</span>
+        <span>Overs: {getOvers(inningsItem.legal_balls)} / {superOver.overs}</span>
+      </div>
+      {superOver.status === 'live' && (
+        <PlayerRows balls={balls} players={players}
+          strikerId={superOver.s} nonStrikerId={superOver.ns} bowlerId={superOver.b} />
+      )}
+      <RecentBalls inningsItem={inningsItem} deliveries={balls} />
+      {first && superOver.status === 'live' && (
+        <RunsNeeded target={first.total_runs + 1} inningsItem={inningsItem} totalOvers={superOver.overs} />
+      )}
+      {superOver.status === 'done' && (
+        <p style={{ margin: '14px 0 0', textAlign: 'center', fontSize: 15, fontWeight: 800, color: '#4ade80' }}>
+          {superOver.winnerId ? `${getTeamName(teams, superOver.winnerId)} won the Super Over` : 'Super Over tied'}
+        </p>
+      )}
+    </div>
+  )
+}
+
+function SuperOverScorecards({ match, teams, players }) {
+  const superOver = useSuperOver(match)
+  if (!superOver) return null
+
+  return superOver.innings.map((item, index) => index).reverse().map((index) => {
+    const { inningsItem, balls } = getSuperInnings(superOver, index)
+    return (
+      <div key={index}>
+        <h3 style={{ margin: '18px 0 0', color: '#172d50', fontSize: 16 }}>Super Over</h3>
+        <InningsScorecard inningsItem={inningsItem} deliveries={balls} players={players} teams={teams} />
+      </div>
+    )
+  })
+}
+
+function ExtrasAdmin({ token, match, matchInnings, teams, players, onRefreshLive }) {
+  const { extras, reload, saveSuperOver } = useContext(ExtrasContext)
+  const [choice, setChoice] = useState('super')
+  const [overs, setOvers] = useState('1')
+  const [wickets, setWickets] = useState(2)
+  const [wicketType, setWicketType] = useState('Bowled')
+  const [dismissedId, setDismissedId] = useState('')
+  const [fielderId, setFielderId] = useState('')
+  const [showWicket, setShowWicket] = useState(false)
+  const [wicketRuns, setWicketRuns] = useState(0)
+  const [noBallRuns, setNoBallRuns] = useState('0')
+  const [reason, setReason] = useState('')
+  const [otherReason, setOtherReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [message, messageError, showResult] = useMessage()
+
+  const stored = extras[match.id]?.super_over
+  // purane format ka super over ho to naya shuru karna hoga
+  const superOver = stored?.innings && stored.v !== 2 ? undefined : stored
+  const tied = isTiedMatch(match, matchInnings)
+  const canCancel = ['Upcoming', 'Live', 'Innings Break'].includes(match.status)
+
+  const save = (data) => saveSuperOver(token, match.id, data, (text) => showResult(text, true))
+
+  async function cancelMatch() {
+    const finalReason = reason === 'Other' ? otherReason.trim() : reason
+    if (!finalReason) return showResult('Select the cancellation reason.', true)
+    if (!window.confirm(`Cancel Match ${match.match_number || ''}? Reason: ${finalReason}`)) return
+    setBusy(true)
+    showResult('')
+    try {
+      await callRpc('cricket_admin_cancel_match', { p_token: token, p_match_id: match.id, p_reason: finalReason })
+      await reload()
+      await onRefreshLive(match.id)
+    } catch (err) {
+      showResult(err.message || 'Unable to cancel match.', true)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // jis team ne match me baad me batting ki, wo Super Over me pehle batting karegi
+  function startSuperOver() {
+    const total = Number(overs)
+    if (!Number.isInteger(total) || total < 1) return showResult('Overs must be a positive whole number.', true)
+    save({
+      v: 2, overs: total, wickets, status: 'live', winnerId: null, s: '', ns: '', b: '',
+      innings: [{ team: matchInnings[1].batting_team_id, balls: [] }],
+    })
+  }
+
+  const index = superOver?.innings ? superOver.innings.length - 1 : 0
+
+  function undoBall() {
+    let innings = superOver.innings
+    if (!innings[innings.length - 1].balls.length && innings.length === 2) innings = innings.slice(0, 1)
+    const last = innings[innings.length - 1].balls.slice(-1)[0]
+    if (!last) return
+    innings = innings.map((item, i) => (i === innings.length - 1 ? { ...item, balls: item.balls.slice(0, -1) } : item))
+    save({ ...superOver, innings, status: 'live', winnerId: null, s: last.striker_id, ns: last.non_striker_id, b: last.bowler_id })
+  }
+
+  function playerSelect(label, value, onChange, list, disabledId = '') {
+    return (
+      <label className="admin-label">
+        {label}
+        <select className="admin-control" value={value || ''} onChange={(e) => onChange(e.target.value)}>
+          <option value="">Select {label}</option>
+          {list.filter((player) => player.id !== disabledId).map((player) => (
+            <option key={player.id} value={player.id}>{player.player_name}</option>
+          ))}
+        </select>
+      </label>
+    )
+  }
+
+  function renderScoring() {
+    const battingId = superOver.innings[index].team
+    const bowlingId = battingId === match.team1_id ? match.team2_id : match.team1_id
+    const { inningsItem, balls } = getSuperInnings(superOver, index)
+    const out = balls.filter((ball) => ball.wicket_type && ball.wicket_type !== 'Retired Hurt')
+      .map((ball) => ball.dismissed_player_id)
+    // wickets + 1 se zyada batters nahi
+    const faced = [...new Set(balls.flatMap((ball) => [ball.striker_id, ball.non_striker_id]))]
+    const limitReached = faced.length >= superOver.wickets + 1
+    const batters = players.filter((player) => player.team_id === battingId && !out.includes(player.id) &&
+      (!limitReached || faced.includes(player.id)))
+    const bowlers = players.filter((player) => player.team_id === bowlingId)
+    const ready = superOver.s && superOver.ns && superOver.b
+    const requiresFielder = ['Caught', 'Run Out', 'Stumped'].includes(wicketType)
+
+    function addBall({ batterRuns = 0, extrasType = 'none', extrasRuns = 0, wicket = null }) {
+      const { s, ns, b } = superOver
+      if (wicket && !dismissedId) return showResult('Select the dismissed batter.', true)
+      if (wicket && requiresFielder && !fielderId) return showResult('Select the fielder for this dismissal.', true)
+
+      const isLegal = extrasType !== 'wide' && extrasType !== 'no_ball'
+      const legalBefore = inningsItem.legal_balls
+      const ball = {
+        over_number: Math.floor(legalBefore / 6), ball_number: (legalBefore % 6) + 1,
+        striker_id: s, non_striker_id: ns, bowler_id: b,
+        batter_runs: batterRuns, extras_type: extrasType, extras_runs: extrasRuns,
+        total_runs: batterRuns + extrasRuns, is_legal: isLegal, wicket_type: wicket,
+        dismissed_player_id: wicket ? dismissedId : null,
+        fielder_id: wicket && requiresFielder ? fielderId : null,
+      }
+      let [striker, nonStriker] = [s, ns]
+      if (getRunsForStrike(ball) % 2 === 1) [striker, nonStriker] = [nonStriker, striker]
+      const overDone = isLegal && (legalBefore + 1) % 6 === 0
+      if (overDone) [striker, nonStriker] = [nonStriker, striker]
+      if (wicket && striker === dismissedId) striker = ''
+      if (wicket && nonStriker === dismissedId) nonStriker = ''
+
+      const innings = superOver.innings.map((item, i) => (i === index ? { ...item, balls: [...item.balls, ball] } : item))
+      save(finishSuperInnings({ ...superOver, innings, s: striker, ns: nonStriker, b: overDone ? '' : b }, match))
+      setShowWicket(false)
+      setDismissedId('')
+      setFielderId('')
+      setWicketRuns(0)
+      showResult('')
+    }
+
+    function editBall(ball, change) {
+      const edit = applyBallEdit(balls, ball.id, change)
+      // saved format me id / innings_id / sequence_no nahi rakhte
+      const list = edit.balls.map(({ id, innings_id: inningsId, sequence_no: sequence, ...item }) => item)
+      const innings = superOver.innings.map((item, i) => (i === index ? { ...item, balls: list } : item))
+      const [striker, nonStriker] = edit.ends(superOver.s, superOver.ns)
+      save(finishSuperInnings({ ...superOver, innings, s: striker || '', ns: nonStriker || '' }, match))
+    }
+
+    const scoreButton = (key, label, ball, color) => (
+      <button key={key} type="button" className="admin-button" disabled={!ready} onClick={() => addBall(ball)}
+        style={{ minWidth: 48, ...(color ? { background: color } : {}), ...(ready ? {} : disabledButtonStyle) }}>
+        {label}
+      </button>
+    )
+    const wrapStyle = { display: 'flex', gap: 8, flexWrap: 'wrap' }
+
+    return (
+      <>
+        <h4 style={{ margin: 0 }}>Current Players</h4>
+        {playerSelect('Striker', superOver.s, (value) => save({ ...superOver, s: value }), batters, superOver.ns)}
+        {playerSelect('Non-Striker', superOver.ns, (value) => save({ ...superOver, ns: value }), batters, superOver.s)}
+        {playerSelect('Bowler', superOver.b, (value) => save({ ...superOver, b: value }), bowlers)}
+        {!ready && (
+          <p style={{ color: '#a56b00', fontSize: 12, margin: 0 }}>Select the batters and bowler to continue scoring.</p>
+        )}
+
+        <div>
+          <h4 style={{ margin: '0 0 9px' }}>Runs</h4>
+          <div style={wrapStyle}>
+            {[0, 1, 2, 3, 4, 6].map((runs) => scoreButton(runs, runs, { batterRuns: runs }))}
+            {[0, 1, 2, 3, 4, 6].map((runs) => scoreButton(`nb${runs}`, runs ? `NB${runs}` : 'NB',
+              { batterRuns: runs, extrasType: 'no_ball', extrasRuns: 1 }, '#a56b00'))}
+          </div>
+        </div>
+
+        <div>
+          <h4 style={{ margin: '0 0 9px' }}>Extras</h4>
+          <div style={wrapStyle}>
+            {[['Wide (+1)', 'wide'], ['Bye (+1)', 'bye'], ['Leg Bye (+1)', 'leg_bye']]
+              .map(([label, type]) => scoreButton(type, label, { extrasType: type, extrasRuns: 1 }))}
+          </div>
+          <div style={{ ...wrapStyle, alignItems: 'center', marginTop: 10 }}>
+            <select value={noBallRuns} onChange={(e) => setNoBallRuns(e.target.value)} className="admin-control" style={{ width: 130 }}>
+              {[0, 1, 2, 3, 4, 6].map((runs) => <option key={runs} value={runs}>Bat runs: {runs}</option>)}
+            </select>
+            {scoreButton('noball', 'No Ball (+1)', { batterRuns: Number(noBallRuns), extrasType: 'no_ball', extrasRuns: 1 })}
+          </div>
+        </div>
+
+        <div style={{ padding: 14, border: '1px solid #f0d2d2', borderRadius: 9 }}>
+          <button type="button" onClick={() => setShowWicket(!showWicket)} style={{ ...dangerButtonStyle, width: '100%' }}>
+            {showWicket ? 'Close Wicket Entry' : 'Wicket'}
+          </button>
+          {showWicket && (
+            <div style={{ display: 'grid', gap: 11, marginTop: 13 }}>
+              <label className="admin-label">
+                Wicket Type
+                <select value={wicketType} onChange={(e) => { setWicketType(e.target.value); setFielderId('') }} className="admin-control">
+                  {WICKET_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
+                </select>
+              </label>
+              {playerSelect('Dismissed Batter', dismissedId, setDismissedId,
+                players.filter((player) => player.id === superOver.s || player.id === superOver.ns))}
+              {wicketType === 'Run Out' && (
+                <label className="admin-label">
+                  Runs completed
+                  <select value={wicketRuns} onChange={(e) => setWicketRuns(Number(e.target.value))} className="admin-control">
+                    {[0, 1, 2, 3, 4].map((runs) => <option key={runs} value={runs}>{runs}</option>)}
+                  </select>
+                </label>
+              )}
+              {requiresFielder && playerSelect('Fielder', fielderId, setFielderId, bowlers)}
+              <button type="button" className="admin-button admin-button-danger" disabled={!ready}
+                onClick={() => addBall({ wicket: wicketType, batterRuns: wicketType === 'Run Out' ? wicketRuns : 0 })}>
+                Confirm Wicket
+              </button>
+            </div>
+          )}
+        </div>
+
+        <BallEditor key={index} balls={balls} players={players} onSave={editBall} />
+      </>
+    )
+  }
+
+  const boxStyle = { marginTop: 18, display: 'grid', gap: 12 }
+
+  return (
+    <>
+      {tied && (!superOver || (superOver.status === 'done' && !superOver.winnerId) || superOver.status === 'tied') && (
+        <div style={boxStyle}>
+          <h4 style={{ margin: 0 }}>{superOver?.innings ? 'Super Over tied' : 'Match tied'}</h4>
+          <label className="admin-label">
+            Choose result
+            <select className="admin-control" value={choice} onChange={(e) => setChoice(e.target.value)}>
+              <option value="super">Super Over</option>
+              <option value="share">1 point to each team</option>
+            </select>
+          </label>
+          {choice === 'super' && (
+            <>
+              <label className="admin-label">
+                Overs
+                <input type="number" min="1" step="1" className="admin-control" value={overs}
+                  onChange={(e) => setOvers(e.target.value)} />
+              </label>
+              <label className="admin-label">
+                Wickets
+                <select className="admin-control" value={wickets} onChange={(e) => setWickets(Number(e.target.value))}>
+                  {Array.from({ length: 10 }, (_, i) => i + 1).map((number) => <option key={number} value={number}>{number}</option>)}
+                </select>
+              </label>
+            </>
+          )}
+          <button type="button" className="admin-button"
+            onClick={() => (choice === 'super' ? startSuperOver() : save({ status: 'tied', winnerId: null }))}>
+            {choice === 'super' ? 'Start Super Over' : 'Confirm Tie'}
+          </button>
+        </div>
+      )}
+
+      {tied && superOver?.innings && (
+        <div style={boxStyle}>
+          {superOver.status === 'live' && renderScoring()}
+          <button type="button" className="admin-button" onClick={undoBall}>Undo Last Super Over Ball</button>
+          {superOver.status === 'live' && (
+            <button type="button" className="admin-button admin-button-danger"
+              onClick={() => window.confirm('Cancel the Super Over and give 1 point to each team?') &&
+                save({ status: 'tied', winnerId: null })}>
+              Cancel Super Over
+            </button>
+          )}
+        </div>
+      )}
+
+      {canCancel && (
+        <div style={{ ...boxStyle, padding: 14, border: '1px solid #f0d2d2', borderRadius: 9 }}>
+          <label className="admin-label">
+            Cancellation reason
+            <select className="admin-control" value={reason} onChange={(e) => setReason(e.target.value)}>
+              <option value="">Select reason</option>
+              {CANCEL_REASONS.map((item) => <option key={item} value={item}>{item}</option>)}
+            </select>
+          </label>
+          {reason === 'Other' && (
+            <input className="admin-control" placeholder="Enter reason" value={otherReason}
+              onChange={(e) => setOtherReason(e.target.value)} />
+          )}
+          <button type="button" className="admin-button admin-button-danger" onClick={cancelMatch} disabled={busy}>
+            {busy ? 'Cancelling...' : 'Match Cancelled'}
+          </button>
+        </div>
+      )}
+      <MessageBox message={message} isError={messageError} style={{ marginTop: 10 }} />
+    </>
+  )
+}
+
+// player points: run 1, four +1, six +2, wicket 20, catch 8, stumping 12, run out 6
+function getPlayerStats(deliveries, players) {
+  const stats = {}
+  players.forEach((player) => {
+    stats[player.id] = {
+      id: player.id, name: player.player_name, teamId: player.team_id, played: new Set(),
+      runs: 0, balls: 0, wickets: 0, bowled: 0, conceded: 0, points: 0,
+    }
+  })
+
+  deliveries.forEach((ball) => {
+    const batter = stats[ball.striker_id]
+    const bowler = stats[ball.bowler_id]
+    const fielder = stats[ball.fielder_id]
+    const type = ball.extras_type || 'none'
+    ;[batter, stats[ball.non_striker_id], bowler, fielder].forEach((row) => row?.played.add(ball.innings_id))
+
+    if (batter) {
+      const runs = Number(ball.batter_runs || 0)
+      batter.runs += runs
+      if (ball.is_legal) batter.balls++
+      batter.points += runs + (runs === 4 ? 1 : 0) + (runs === 6 ? 2 : 0)
+    }
+    if (bowler) {
+      if (ball.is_legal) bowler.bowled++
+      if (!['bye', 'leg_bye'].includes(type)) bowler.conceded += Number(ball.total_runs || 0)
+      if (ball.wicket_type && !['Run Out', 'Retired Hurt', 'Retired Out', 'Obstructing the Field'].includes(ball.wicket_type)) {
+        bowler.wickets++
+        bowler.points += 20
+      }
+    }
+    if (ball.wicket_type === 'Caught and Bowled' && bowler) bowler.points += 8
+    if (fielder) {
+      fielder.points += { Caught: 8, Stumped: 12, 'Run Out': 6 }[ball.wicket_type] || 0
+    }
+  })
+
+  return Object.values(stats)
+}
+
+// sirf admin ka save kiya hua Man of the Match
+function usePlayerOfMatch(match, players) {
+  const id = useContext(ExtrasContext).awards?.[`match:${match.id}`]
+  return match.status === 'Completed' ? players.find((player) => player.id === id) || null : null
+}
+
+// points ke hisaab se sorted (points column nahi dikhate)
+function getStatRows(deliveries, players, innings) {
+  // ek match ki dono innings ko ek hi match gino
+  const matchOfInnings = Object.fromEntries(innings.map((item) => [item.id, item.match_id]))
+  return getPlayerStats(deliveries, players)
+    .map((row) => ({ ...row, matches: new Set([...row.played].map((id) => matchOfInnings[id])).size }))
+    .sort((a, b) => b.points - a.points || b.runs - a.runs || b.wickets - a.wickets || a.name.localeCompare(b.name))
+}
+
+// onSelect diya ho to admin table se player chun sakta hai
+function StatsTable({ rows, teams, selectedId, onSelect }) {
+  return (
+    <div className="innings-scorecard" style={{ marginTop: 0, padding: 8, ...(onSelect ? { maxHeight: 360, overflowY: 'auto' } : {}) }}>
+      <DataTable
+        head={['Player', 'M', 'Runs', 'Balls', 'Wkts', 'Overs', 'Econ']}
+        empty="No players found."
+        rows={rows.map((row, index) => (
+          <tr key={row.id} onClick={onSelect ? () => onSelect(row.id) : undefined}
+            style={onSelect ? { cursor: 'pointer', background: row.id === selectedId ? '#dcfce7' : undefined } : undefined}>
+            <td>
+              {onSelect && (
+                <input type="radio" checked={row.id === selectedId} onChange={() => onSelect(row.id)}
+                  aria-label={row.name} style={{ width: 'auto', marginRight: 8 }} />
+              )}
+              <strong>{index + 1}. {row.name}</strong>
+              <div style={{ marginTop: 3, fontSize: 11, color: '#78849a' }}>{getTeamName(teams, row.teamId)}</div>
+            </td>
+            <td>{row.matches}</td><td>{row.runs}</td><td>{row.balls}</td><td>{row.wickets}</td>
+            <td>{getOvers(row.bowled)}</td>
+            <td>{row.bowled ? (row.conceded * 6 / row.bowled).toFixed(2) : '-'}</td>
+          </tr>
+        ))}
+      />
+    </div>
+  )
+}
+
+function AwardPicker({ token, awardKey, label, rows, teams }) {
+  const { awards, reloadAwards } = useContext(ExtrasContext)
+  const [choice, setChoice] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [message, messageError, showResult] = useMessage()
+  const value = choice ?? awards?.[awardKey] ?? ''
+
+  async function saveAward() {
+    setBusy(true)
+    showResult('')
+    try {
+      await callRpc('cricket_admin_save_award', { p_token: token, p_key: awardKey, p_player_id: value || null })
+      await reloadAwards()
+      setChoice(null)
+      showResult('Saved.')
+    } catch (err) {
+      showResult(err.message || 'Unable to save.', true)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div style={{ display: 'grid', gap: 8, marginTop: 18 }}>
+      <h4 style={{ margin: 0 }}>{label}</h4>
+      <StatsTable rows={rows} teams={teams} selectedId={value} onSelect={setChoice} />
+      <button type="button" className="admin-button" onClick={saveAward} disabled={busy || !value}>
+        {busy ? 'Saving...' : `Save ${label}`}
+      </button>
+      <MessageBox message={message} isError={messageError} />
+    </div>
+  )
+}
+
+function PlayerStats({ seasonId, matches, innings, deliveries, players, teams }) {
+  const seriesId = useContext(ExtrasContext).awards?.[`series:${seasonId}`]
+  const rows = getStatRows(deliveries, players, innings)
+  const best = rows.find((row) => row.id === seriesId)
+
+  return (
+    <section className="content-section">
+      <div className="section-heading"><h2>Player Stats</h2></div>
+      {best && (
+        <div style={{ ...scoreBoxStyle, marginBottom: 14, textAlign: 'center' }}>
+          <p style={{ margin: 0, fontSize: 12, fontWeight: 800, letterSpacing: 1 }}>🏆 PLAYER OF THE SERIES</p>
+          <strong style={{ display: 'block', marginTop: 8, fontSize: 20 }}>{best.name}</strong>
+          <span style={{ fontSize: 13, color: '#c3d4ea' }}>
+            {getTeamName(teams, best.teamId)} · {best.runs} runs · {best.wickets} wickets
+          </span>
+        </div>
+      )}
+      <StatsTable rows={rows} teams={teams} />
+    </section>
+  )
+}
+
 function MatchCard({ match, teams, innings, results, deliveries, players, onClick, showToss = false }) {
   const matchInnings = getMatchInnings(innings, match.id)
   const result = results.find((item) => item.match_id === match.id)
   const firstInnings = matchInnings.find((item) => item.innings_number === 1)
+  const best = usePlayerOfMatch(match, players)
   const tossText = getTossText(match, teams)
   const showTossMessage =
     tossText &&
@@ -356,7 +972,7 @@ function MatchCard({ match, teams, innings, results, deliveries, players, onClic
     <Card className={onClick ? 'match-card match-card-button' : 'match-card'} onClick={onClick}>
       <div className="match-card-top">
         <span className="match-stage">
-          {match.stage}{match.match_number ? ` · Match ${match.match_number}` : ''}
+          {getStageLabel(match)}{match.match_number ? ` · Match ${match.match_number}` : ''}
         </span>
         <span className={`status-badge ${statusClass(match.status)}`}>
           {match.status === 'Upcoming' && match.toss_winner_team_id ? 'Toss Completed' : match.status}
@@ -376,6 +992,7 @@ function MatchCard({ match, teams, innings, results, deliveries, players, onClic
       {showTossMessage && <div className="match-result-text">{tossText}</div>}
 
       {result?.result_description && <div className="match-result-text">{result.result_description}</div>}
+      {best && <div style={{ marginTop: 8, fontSize: 12, fontWeight: 700 }}>⭐ Man of the Match: {best.player_name}</div>}
       {onClick && <span className="match-view-link">View Scorecard →</span>}
     </Card>
   )
@@ -385,6 +1002,7 @@ function getResultText(match, matchInnings, result, teams, players) {
   const [first, second] = matchInnings
   const winnerId = result?.winner_team_id
   if (matchInnings.length !== 2 || !winnerId) return result?.result_description || ''
+  if (Number(first.total_runs) === Number(second.total_runs)) return result.result_description
 
   const winner = getTeamName(teams, winnerId)
   if (winnerId === first.batting_team_id) {
@@ -410,7 +1028,7 @@ function RecentBalls({ inningsItem, deliveries }) {
     const batterRuns = Number(ball.batter_runs || 0)
     const extrasRuns = Number(ball.extras_runs || 0)
     const type = ball.extras_type || 'none'
-    if (ball.wicket_type) return 'W'
+    if (ball.wicket_type) return Number(ball.total_runs) ? `${ball.total_runs}+W` : 'W'
     if (type === 'wide') return extrasRuns > 1 ? `${extrasRuns}Wd` : 'Wd'
     if (type === 'no_ball') return batterRuns > 0 ? `${batterRuns}+Nb` : 'Nb'
     if (type === 'bye') return `B${extrasRuns || Number(ball.total_runs || 0)}`
@@ -432,7 +1050,7 @@ function RecentBalls({ inningsItem, deliveries }) {
     <div className="recent-balls-section" aria-label="Last 10 balls">
       <div className="recent-balls-heading">
         <strong>LAST 10 BALLS</strong>
-        <span>Latest delivery on right</span>
+        {/* <span>Latest delivery on right</span> */}
       </div>
       <div className="recent-balls-list">
         {recent.map((ball) => (
@@ -452,18 +1070,22 @@ function LiveScoreBox({ match, teams, innings, results, deliveries, players }) {
   const result = results.find((item) => item.match_id === match.id)
   const resultText = match.status === 'Completed'
     ? getResultText(match, matchInnings, result, teams, players) : ''
-  const tossText = match.status !== 'Completed' && Number(first?.legal_balls || 0) < 6 ? getTossText(match, teams) : ''
+  const tossText = !['Completed', 'Cancelled'].includes(match.status) && Number(first?.legal_balls || 0) < 6 ? getTossText(match, teams) : ''
   const target = Number(first?.total_runs || 0) + 1
   const chasing = current?.innings_number === 2
   const rowStyle = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }
 
+  const best = usePlayerOfMatch(match, players)
+
   return (
+    <>
+    <SuperOverBox match={match} teams={teams} players={players} />
     <div style={{ ...scoreBoxStyle, marginBottom: 14 }}>
       <h3 style={{ margin: 0, textAlign: 'center', fontSize: 18, color: '#fff' }}>
         {getTeamName(teams, match.team1_id)} <span style={{ color: '#9fd8ff', fontSize: 13 }}>VS</span> {getTeamName(teams, match.team2_id)}
       </h3>
       <p style={{ margin: '4px 0 12px', textAlign: 'center', fontSize: 11, color: '#c3d4ea' }}>
-        {match.stage && match.stage !== 'League' ? `${match.stage} · ` : ''}{match.match_number ? `Match ${match.match_number} · ` : ''}
+        {getStageLabel(match) && getStageLabel(match) !== 'League' ? `${getStageLabel(match)} · ` : ''}{match.match_number ? `Match ${match.match_number} · ` : ''}
         {getMatchDate(match, matchInnings, result)}
         {match.status === 'Innings Break' ? ' · Innings Break' : ''}
       </p>
@@ -472,7 +1094,7 @@ function LiveScoreBox({ match, teams, innings, results, deliveries, players }) {
         <>
           <div style={{ ...rowStyle, borderTop: '1px solid rgba(255, 255, 255, 0.2)', paddingTop: 10 }}>
             <strong style={{ fontSize: 17 }}>{getTeamName(teams, current.batting_team_id)}</strong>
-            <span style={{ fontSize: 28, fontWeight: 800 }}>{current.total_runs}/{current.wickets}</span>
+            <span style={{ fontSize: 34, fontWeight: 900, color: '#fff' }}>{current.total_runs}/{current.wickets}</span>
           </div>
           <div style={{ ...rowStyle, marginTop: 4, fontSize: 12, color: '#c3d4ea' }}>
             <span>{chasing ? `Target: ${target}` : ''}</span>
@@ -486,11 +1108,18 @@ function LiveScoreBox({ match, teams, innings, results, deliveries, players }) {
         </>
       )}
 
+      <ExtrasSummary match={match} />
       {resultText && (
-        <p style={{ margin: '14px 0 0', textAlign: 'center', fontSize: 15, fontWeight: 800, color: '#ffd45c' }}>{resultText}</p>
+        <p style={{ margin: '14px 0 0', textAlign: 'center', fontSize: 15, fontWeight: 800, color: '#4ade80' }}>{resultText}</p>
+      )}
+      {best && (
+        <p style={{ margin: '10px 0 0', textAlign: 'center', fontSize: 13, fontWeight: 700, color: '#fff' }}>
+          ⭐ Man of the Match: {best.player_name}
+        </p>
       )}
       {tossText && <p style={{ margin: '12px 0 0', textAlign: 'center', fontSize: 13, color: '#dbe8fb' }}>{tossText}</p>}
     </div>
+    </>
   )
 }
 
@@ -505,11 +1134,11 @@ function InningsScorecard({ inningsItem, deliveries, players, teams }) {
   if (saved) {
     ;[saved.striker, saved.nonStriker].forEach((id) => {
       if (id && !batting.some((row) => row.player_id === id)) {
-        batting.push({ player_id: id, runs: 0, balls: 0, fours: 0, sixes: 0, dismissal: 'Not out' })
+        batting.push({ player_id: id, runs: 0, balls: 0, fours: 0, sixes: 0, dismissal: 'not out' })
       }
     })
     if (saved.bowler && !bowling.some((row) => row.player_id === saved.bowler)) {
-      bowling.push({ player_id: saved.bowler, runs: 0, wickets: 0, legalBalls: 0, wides: 0, noBalls: 0 })
+      bowling.push({ player_id: saved.bowler, runs: 0, wickets: 0, legalBalls: 0, wides: 0, noBalls: 0, maidens: 0 })
     }
   }
   const extras = balls.reduce((total, ball) => total + Number(ball.extras_runs || 0), 0)
@@ -533,35 +1162,42 @@ function InningsScorecard({ inningsItem, deliveries, players, teams }) {
       <h4>Batting</h4>
       <div style={{ background: '#eaf4ff', border: '1px solid #c8def5', borderRadius: 9, padding: 5, color: '#183451' }}>
       <DataTable
-        head={['Batter', 'Dismissal', 'R', 'B', '4s', '6s']}
+        head={['Batter', 'R', 'B', '4s', '6s', 'SR']}
         empty="Batting data not available"
         rows={batting.map((player) => (
           <tr key={player.player_id}>
-            <td><strong>{getPlayerName(players, player.player_id)}</strong></td>
-            <td>{player.dismissal}</td>
+            <td>
+              <strong>{getPlayerName(players, player.player_id)}</strong>
+              <div style={{ marginTop: 4, fontSize: 11, color: '#78849a' }}>{player.dismissal}</div>
+            </td>
             <td>{player.runs}</td><td>{player.balls}</td>
             <td>{player.fours}</td><td>{player.sixes}</td>
+            <td>{player.balls ? (player.runs * 100 / player.balls).toFixed(2) : '0.00'}</td>
           </tr>
         ))}
       />
       </div>
 
-      <div className="innings-summary">
-        <span>Extras: {extras}{extrasDetail ? ` (${extrasDetail})` : ''}</span>
-        <strong>Total: {inningsItem.total_runs}/{inningsItem.wickets}</strong>
+      <div className="innings-summary" style={{ flexWrap: 'nowrap' }}>
+        <span>Extras</span>
+        <span>{extras}{extrasDetail ? ` (${extrasDetail})` : ''}</span>
+      </div>
+      <div className="innings-summary" style={{ flexWrap: 'nowrap', borderTop: '1px solid #edf0f4' }}>
+        <strong>Total</strong>
+        <strong>{inningsItem.total_runs}/{inningsItem.wickets}</strong>
       </div>
 
       <h4>Bowling</h4>
       <div style={{ background: '#eaf4ff', border: '1px solid #c8def5', borderRadius: 9, padding: 5, color: '#183451' }}>
       <DataTable
-        head={['Bowler', 'O', 'R', 'W', 'WD', 'NB']}
+        head={['Bowler', 'O', 'R', 'M', 'W', 'ECO']}
         empty="Bowling data not available"
         rows={bowling.map((player) => (
           <tr key={player.player_id}>
             <td><strong>{getPlayerName(players, player.player_id)}</strong></td>
             <td>{getOvers(player.legalBalls)}</td>
-            <td>{player.runs}</td><td>{player.wickets}</td>
-            <td>{player.wides}</td><td>{player.noBalls}</td>
+            <td>{player.runs}</td><td>{player.maidens}</td><td>{player.wickets}</td>
+            <td>{player.legalBalls ? (player.runs * 6 / player.legalBalls).toFixed(2) : '0.00'}</td>
           </tr>
         ))}
       />
@@ -574,20 +1210,25 @@ function MatchDetails({ match, teams, innings, results, deliveries, players, onB
   const matchInnings = getMatchInnings(innings, match.id)
   const result = results.find((item) => item.match_id === match.id)
 
+  const best = usePlayerOfMatch(match, players)
+
   return (
     <div className="match-details-page">
       <button className="back-button" onClick={onBack}>Back</button>
 
       <section className="match-detail-header">
-        <span>{match.stage} {match.match_number ? `· Match ${match.match_number}` : ''}</span>
+        <span>{getStageLabel(match)} {match.match_number ? `· Match ${match.match_number}` : ''}</span>
         <span className={`status-badge ${statusClass(match.status)}`}>{match.status}</span>
         <h2>{getTeamName(teams, match.team1_id)} vs {getTeamName(teams, match.team2_id)}</h2>
         <p>{getMatchDate(match, matchInnings, result)}</p>
         <p>{match.total_overs} Overs</p>
         {!result && Number(matchInnings.find((item) => item.innings_number === 1)?.legal_balls || 0) < 6 &&
           getTossText(match, teams) && <div className="detail-result">{getTossText(match, teams)}</div>}
-        {result?.result_description && <div className="detail-result">{result.result_description}</div>}
+        {result?.result_description && <div className="detail-result" style={{ color: '#4ade80' }}>{result.result_description}</div>}
+        {best && <p>⭐ Man of the Match: {best.player_name}</p>}
       </section>
+
+      <SuperOverScorecards match={match} teams={teams} players={players} />
 
       {matchInnings.length === 0 ? (
         <div className="empty-state">Scorecard will be available once the match starts.</div>
@@ -600,6 +1241,236 @@ function MatchDetails({ match, teams, innings, results, deliveries, players, onB
           teams={teams}
         />
       ))}
+    </div>
+  )
+}
+
+// points table me sirf League matches; semi final / final nahi ginte
+function getLeagueTable(rows, matches, innings, results, players) {
+  const playoffPlayed = results.some((item) => item.superOver) || matches.some((match) =>
+    match.status === 'Cancelled' || (match.stage !== 'League' && match.status === 'Completed'))
+  if (!playoffPlayed) return rows
+
+  const table = {}
+  rows.forEach((row) => {
+    table[row.team_id] = {
+      ...row, matches_played: 0, wins: 0, losses: 0, ties: 0, no_results: 0, points: 0,
+      scored: 0, faced: 0, conceded: 0, bowled: 0,
+    }
+  })
+
+  matches.filter((match) => match.stage === 'League' && ['Completed', 'Cancelled'].includes(match.status)).forEach((match) => {
+    const sides = [table[match.team1_id], table[match.team2_id]]
+    if (!sides[0] || !sides[1]) return
+    const result = results.find((item) => item.match_id === match.id)
+    const winnerId = result?.winner_team_id
+    const tied = !winnerId && /tie/i.test(result?.result_type || '')
+    sides.forEach((row) => {
+      row.matches_played++
+      if (winnerId === row.team_id) { row.wins++; row.points += 2 }
+      else if (winnerId) row.losses++
+      else if (tied) { row.ties++; row.points++ }
+      else { row.no_results++; row.points++ }
+    })
+    if (!winnerId && !tied) return
+
+    getMatchInnings(innings, match.id).forEach((item) => {
+      const batting = table[item.batting_team_id]
+      const bowling = table[item.bowling_team_id]
+      if (!batting || !bowling) return
+      const teamSize = players.filter((player) => player.team_id === item.batting_team_id).length
+      const allOut = Number(item.wickets) >= Math.min(10, teamSize - 1)
+      const balls = allOut ? Number(match.total_overs) * 6 : Number(item.legal_balls || 0)
+      batting.scored += Number(item.total_runs || 0)
+      batting.faced += balls
+      bowling.conceded += Number(item.total_runs || 0)
+      bowling.bowled += balls
+    })
+  })
+
+  return Object.values(table).map((row) => ({
+    ...row,
+    net_run_rate: (row.faced ? row.scored * 6 / row.faced : 0) - (row.bowled ? row.conceded * 6 / row.bowled : 0),
+  })).sort((a, b) => b.points - a.points || b.net_run_rate - a.net_run_rate)
+}
+
+const boardStyle = {
+  padding: '0 0 10px', borderRadius: 16, overflow: 'hidden', color: '#172033', background: '#fff',
+  border: '1px solid #e3e9f1', boxShadow: '0 10px 28px rgba(20, 38, 70, 0.1)',
+}
+const boardTitleStyle = {
+  margin: '0 0 8px', padding: '15px 12px', textAlign: 'center', fontSize: 20, fontWeight: 900, letterSpacing: 2,
+  color: '#fff', background: '#111c30', borderBottom: '3px solid #16a34a',
+}
+
+// IPL jaisa points board; league khatam hone par qualified teams dotted box me
+function PointsBoard({ rows, teams, matches }) {
+  const league = matches.filter((match) => match.stage === 'League')
+  const leagueDone = league.length > 0 && league.every((match) => ['Completed', 'Cancelled'].includes(match.status))
+  const qualified = leagueDone ? 3 : 0
+  const lineStyle = { display: 'flex', flexWrap: 'nowrap', alignItems: 'center', gap: 4, padding: '10px 6px', fontSize: 12 }
+  const cell = (width) => ({ width, flex: 'none', textAlign: 'center' })
+
+  const line = (row, index) => {
+    const team = teams.find((item) => item.id === row.team_id)
+    const nrr = Number(row.net_run_rate || 0)
+    return (
+      <div key={row.id} style={{ ...lineStyle, borderBottom: '1px solid #edf0f4' }}>
+        <span style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, textTransform: 'uppercase' }}>
+          {team?.logo_url
+            ? <img src={team.logo_url} alt="" style={{ width: 24, height: 24, flex: 'none', objectFit: 'contain' }} />
+            : <span style={{ width: 24, flex: 'none' }} />}
+          <span style={{ overflowWrap: 'anywhere' }}>{getTeamName(teams, row.team_id)}</span>
+        </span>
+        <span style={cell(26)}>{row.matches_played}</span>
+        <span style={cell(26)}>{row.wins}</span>
+        <span style={cell(26)}>{row.losses}</span>
+        <span style={cell(52)}>{nrr > 0 ? '+' : ''}{nrr.toFixed(3)}</span>
+        <strong style={{ ...cell(30), fontSize: 14 }}>{row.points}</strong>
+      </div>
+    )
+  }
+
+  return (
+    <div style={boardStyle}>
+      <h2 style={boardTitleStyle}>POINTS TABLE</h2>
+      <div style={{ ...lineStyle, fontWeight: 800, color: '#78849a', fontSize: 11 }}>
+        <span style={{ flex: 1 }}>TEAMS</span>
+        <span style={cell(26)}>M</span><span style={cell(26)}>W</span><span style={cell(26)}>L</span>
+        <span style={cell(52)}>NRR</span><span style={cell(30)}>PTS</span>
+      </div>
+      {qualified > 0 && (
+        <div style={{ border: '2px dashed #16a34a', borderRadius: 10, background: '#f0fdf4', margin: '0 4px' }}>
+          {rows.slice(0, qualified).map(line)}
+        </div>
+      )}
+      {rows.slice(qualified).map((row, index) => line(row, index + qualified))}
+    </div>
+  )
+}
+
+// playoff bracket: pehle sample, league khatam hote hi teams apne aap
+function PlayoffFlow({ season, matches, results, pointsTable, teams }) {
+  const twoSemis = Number(season?.playoff_format) === 2
+  const league = matches.filter((match) => match.stage === 'League')
+  const leagueDone = league.length > 0 && league.every((match) => ['Completed', 'Cancelled'].includes(match.status))
+  const playoffs = matches.filter((match) => getStageLabel(match) !== 'League').sort(byMatchNumber)
+  const isFinal = (match) => /final/i.test(getStageLabel(match)) && !/semi|quarter/i.test(getStageLabel(match))
+  const semis = playoffs.filter((match) => !isFinal(match))
+  const final = playoffs.find(isFinal)
+
+  // har slot: team id (pata ho to) aur sample naam
+  const rank = (index, label) => ({ id: leagueDone ? pointsTable[index]?.team_id : null, label })
+  const winnerId = (match) => results.find((item) => item.match_id === match?.id)?.winner_team_id
+  const winner = (match, label) => ({ id: winnerId(match), label })
+  const loser = (match, label) => {
+    const won = winnerId(match)
+    return { id: won ? (won === match.team1_id ? match.team2_id : match.team1_id) : null, label }
+  }
+  const sides = (match, first, second) => [
+    match?.team1_id ? { ...first, id: match.team1_id } : first,
+    match?.team2_id ? { ...second, id: match.team2_id } : second,
+  ]
+
+  const first = rank(0, '1st Place')
+  const second = rank(1, '2nd Place')
+  const third = rank(2, '3rd Place')
+  const fourth = rank(3, '4th Place')
+  const semi1 = twoSemis ? sides(semis[0], first, second) : sides(semis[0], second, third)
+  const semi2 = twoSemis ? sides(semis[1], loser(semis[0], 'SF1 Loser'), third) : null
+  const finalSides = twoSemis
+    ? sides(final, winner(semis[0], 'SF1 Winner'), winner(semis[1], 'SF2 Winner'))
+    : sides(final, first, winner(semis[0], 'Semi Winner'))
+
+  const slot = (team, x, y, color = '#cbd5e1', fill = '#fff') => {
+    const data = teams.find((item) => item.id === team.id)
+    const name = data?.team_name || team.label
+    // lamba naam do line me
+    const lines = ['']
+    name.split(' ').forEach((word) => {
+      const last = lines[lines.length - 1]
+      if (!last) lines[lines.length - 1] = word
+      else if (`${last} ${word}`.length <= 12) lines[lines.length - 1] = `${last} ${word}`
+      else lines.push(word)
+    })
+    return (
+      <g key={`${x}-${y}`}>
+        <rect x={x} y={y} width="102" height="34" rx="8" fill={fill} stroke={color} strokeWidth="1.5" />
+        {data?.logo_url
+          ? <image href={data.logo_url} x={x + 4} y={y + 7} width="20" height="20" preserveAspectRatio="xMidYMid meet" />
+          : <circle cx={x + 14} cy={y + 17} r="7" fill={color} />}
+        {lines.slice(0, 2).map((text, index) => (
+          <text key={index} x={x + 27} y={y + (lines.length > 1 ? 14 + index * 11 : 21)}
+            fontSize="9" fontWeight="800" fill="#172033">{text.slice(0, 13)}</text>
+        ))}
+      </g>
+    )
+  }
+  const heading = (text, x, y) => (
+    <text x={x} y={y} textAnchor="middle" fontSize="10" fontWeight="900" letterSpacing="0.5" fill="#64748b">{text}</text>
+  )
+  const link = (d, arrow = true, dash) => (
+    <path d={d} fill="none" stroke="#111c30" strokeWidth="1.5" strokeDasharray={dash}
+      markerEnd={arrow ? 'url(#playoff-arrow)' : undefined} />
+  )
+  const champion = winnerId(final)
+  // ek match ke dono teams ke bahar dotted box
+  const matchBox = (title, x, y, color) => (
+    <g>
+      <rect x={x} y={y} width="112" height="102" rx="12" fill="none" stroke={color} strokeWidth="1.5" strokeDasharray="4 4" />
+      {heading(title, x + 56, y - 6)}
+    </g>
+  )
+  const semiColor = '#2563eb'
+  const finalColor = '#d97706'
+
+  return (
+    <div style={{ ...boardStyle, marginTop: 20 }}>
+      <h2 style={boardTitleStyle}>PLAYOFFS</h2>
+      {!leagueDone && <p style={{ margin: 0, textAlign: 'center', fontSize: 11, color: '#78849a' }}>Sample</p>}
+      <svg viewBox={`0 0 412 ${twoSemis ? 300 : 222}`} role="img" aria-label="Playoff flow"
+        style={{ display: 'block', width: '100%', maxWidth: 700, margin: '10px auto 0' }}>
+        <defs>
+          <marker id="playoff-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto">
+            <path d="M0 0 L8 4 L0 8 Z" fill="#111c30" />
+          </marker>
+        </defs>
+        <rect x="4" y="30" width="112" height="170" rx="10" fill="#f8fafc" stroke="#405d96" strokeWidth="1.5" />
+        {heading('POINTS TABLE', 60, 22)}
+        {slot(first, 9, 40, '#16a34a', '#f0fdf4')}{slot(second, 9, 80, '#16a34a', '#f0fdf4')}
+        {slot(third, 9, 120, '#16a34a', '#f0fdf4')}{slot(fourth, 9, 160, '#cbd5e1', '#f1f5f9')}
+        {/* <text x="60" y="212" textAnchor="middle" fontSize="9" fill="#94a3b8">4th: not qualified</text> */}
+        {twoSemis ? (
+          <>
+            {matchBox('SEMI FINAL 1', 146, 28, semiColor)}
+            {slot(semi1[0], 151, 40, semiColor)}{slot(semi1[1], 151, 84, semiColor)}
+            {matchBox('SEMI FINAL 2', 146, 188, semiColor)}
+            {slot(semi2[0], 151, 200, semiColor)}{slot(semi2[1], 151, 244, semiColor)}
+            {matchBox('FINAL', 296, 106, finalColor)}
+            {slot(finalSides[0], 301, 118, finalColor, '#fffbeb')}{slot(finalSides[1], 301, 162, finalColor, '#fffbeb')}
+            {link('M111 57 H151')}{link('M111 97 H131 V101 H151')}{link('M111 137 H131 V261 H151')}
+            {link('M240 130 V200', true, '5 4')}
+            <text x="246" y="160" fontSize="9" fill="#64748b">loser</text>
+            {link('M253 57 H268 V101 H253', false)}{link('M268 79 H282 V135 H301')}
+            {link('M253 217 H268 V261 H253', false)}{link('M268 239 H282 V179 H301')}
+          </>
+        ) : (
+          <>
+            {matchBox('SEMI FINAL', 146, 88, semiColor)}
+            {slot(semi1[0], 151, 100, semiColor)}{slot(semi1[1], 151, 144, semiColor)}
+            {matchBox('FINAL', 296, 28, finalColor)}
+            {slot(finalSides[0], 301, 40, finalColor, '#fffbeb')}{slot(finalSides[1], 301, 84, finalColor, '#fffbeb')}
+            {link('M111 57 H301')}
+            {link('M111 97 H131 V117 H151')}{link('M111 137 H125 V161 H151')}
+            {link('M253 117 H268 V161 H253', false)}{link('M268 139 H282 V101 H301')}
+          </>
+        )}
+        {champion && (
+          <text x="352" y={twoSemis ? 232 : 150} textAnchor="middle" fontSize="10" fontWeight="900" fill="#15803d">
+            🏆 {getTeamName(teams, champion)}
+          </text>
+        )}
+      </svg>
     </div>
   )
 }
@@ -675,7 +1546,158 @@ function getSeasonNumber(seasonName) {
   return match ? Number(match[1]) : null
 }
 
-function AdminScoring({ token, teams, players, matches, innings, deliveries, onRefreshLive, onBeginWrite, onEndWrite }) {
+const FIELDER_WICKETS = ['Caught', 'Run Out', 'Stumped']
+// in wickets ke saath bhaage hue run bhi ho sakte hain
+const RUN_WICKETS = ['Run Out', 'Obstructing the Field', 'Retired Hurt', 'Retired Out']
+
+// ball ke baad kaun kis end par hai; out batter ki jagah null
+function getEndsAfter(ball) {
+  let ends = [ball.striker_id, ball.non_striker_id]
+  if (getRunsForStrike(ball) % 2 === 1) ends.reverse()
+  if (ball.is_legal && Number(ball.ball_number) === 6) ends.reverse()
+  return ends.map((id) => (ball.wicket_type && id === ball.dismissed_player_id ? null : id))
+}
+
+// ek ball badalne par baad wali balls ke batters bhi theek karta hai
+function applyBallEdit(balls, ballId, change) {
+  const at = balls.findIndex((ball) => ball.id === ballId)
+  const old = balls[at]
+  const type = old.extras_type || 'none'
+  const batterRuns = ['none', 'no_ball'].includes(type) ? change.runs : 0
+  const extrasRuns = type === 'wide' ? 1 + change.runs : type === 'no_ball' ? 1 : type === 'none' ? 0 : change.runs
+  const edited = {
+    ...old,
+    batter_runs: batterRuns, extras_runs: extrasRuns, total_runs: batterRuns + extrasRuns,
+    wicket_type: change.wicket,
+    dismissed_player_id: change.wicket ? change.dismissedId : null,
+    fielder_id: change.wicket && FIELDER_WICKETS.includes(change.wicket) ? change.fielderId : null,
+  }
+
+  const later = balls.slice(at + 1)
+  const oldEnds = getEndsAfter(old)
+  const newEnds = getEndsAfter(edited)
+  const replacement = oldEnds.includes(null)
+    ? later.flatMap((ball) => [ball.striker_id, ball.non_striker_id]).find((id) => id && !oldEnds.includes(id))
+    : change.newBatterId
+  const from = oldEnds.map((id) => id || replacement)
+  const to = newEnds.map((id) => id || replacement)
+  const move = (id) => (id && id === from[0] ? to[0] : id && id === from[1] ? to[1] : id)
+
+  return {
+    balls: balls.map((ball, i) => {
+      if (i === at) return edited
+      if (i < at) return ball
+      return {
+        ...ball, striker_id: move(ball.striker_id), non_striker_id: move(ball.non_striker_id),
+        dismissed_player_id: move(ball.dismissed_player_id),
+      }
+    }),
+    // abhi crease par jo hain unhe bhi badlo
+    ends: (striker, nonStriker) => (later.length
+      ? [move(striker), move(nonStriker)]
+      : newEnds.map((id) => id || '')),
+  }
+}
+
+// live match me galat ball ko theek karne ke liye
+function BallEditor({ balls, players, disabled, onSave }) {
+  const [editingId, setEditingId] = useState(null)
+  const [form, setForm] = useState({})
+
+  if (!balls.length) return null
+
+  const names = { wide: 'Wide', no_ball: 'No Ball', bye: 'Bye', leg_bye: 'Leg Bye' }
+  const teamOf = (id) => players.find((player) => player.id === id)?.team_id
+  const set = (key, value) => setForm((current) => ({ ...current, [key]: value }))
+  const select = (label, key, options) => (
+    <label className="admin-label">
+      {label}
+      <select className="admin-control" value={form[key] ?? ''} onChange={(e) => set(key, e.target.value)}>
+        <option value="">Select {label}</option>
+        {options.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+      </select>
+    </label>
+  )
+
+  function startEdit(ball) {
+    setEditingId(ball.id)
+    setForm({
+      runs: getRunsForStrike(ball), isWicket: Boolean(ball.wicket_type), wicket: ball.wicket_type || 'Bowled',
+      dismissedId: ball.dismissed_player_id || ball.striker_id, fielderId: ball.fielder_id || '', newBatterId: '',
+    })
+  }
+
+  return (
+    <div style={{ display: 'grid', gap: 6 }}>
+      <h4 style={{ margin: 0 }}>Ball by Ball</h4>
+      {[...balls].reverse().slice(0, 12).map((ball) => {
+        const editing = editingId === ball.id
+        const runsAllowed = !form.isWicket || RUN_WICKETS.includes(form.wicket)
+        const needsFielder = form.isWicket && FIELDER_WICKETS.includes(form.wicket)
+        const needsNewBatter = editing && form.isWicket && !ball.wicket_type && ball !== balls[balls.length - 1]
+        const batting = players.filter((player) => player.team_id === teamOf(ball.striker_id) &&
+          ![ball.striker_id, ball.non_striker_id].includes(player.id))
+        const bowling = players.filter((player) => player.team_id === teamOf(ball.bowler_id))
+        const incomplete = (needsFielder && form.wicket !== 'Run Out' && !form.fielderId) ||
+          (needsNewBatter && !form.newBatterId)
+
+        const save = async () => {
+          await onSave(ball, {
+            runs: runsAllowed ? Number(form.runs) : 0,
+            wicket: form.isWicket ? form.wicket : null,
+            dismissedId: form.isWicket ? form.dismissedId : null,
+            fielderId: needsFielder ? form.fielderId || null : null,
+            newBatterId: needsNewBatter ? form.newBatterId : null,
+          })
+          setEditingId(null)
+        }
+
+        return (
+          <div key={ball.id} style={{ display: 'grid', gap: 8, padding: '7px 10px', border: '1px solid #e3e9f1', borderRadius: 8, fontSize: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span style={{ flex: 1, minWidth: 130 }}>
+                <strong>{ball.over_number}.{ball.ball_number}</strong> {getPlayerName(players, ball.striker_id)} · {ball.total_runs} run(s)
+                {names[ball.extras_type] ? ` · ${names[ball.extras_type]}` : ''}{ball.wicket_type ? ` · ${ball.wicket_type}` : ''}
+              </span>
+              {!editing && (
+                <button type="button" className="admin-button" disabled={disabled || String(ball.id).startsWith('temp-')}
+                  onClick={() => startEdit(ball)}>Edit</button>
+              )}
+            </div>
+            {editing && (
+              <>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700 }}>
+                  <input type="checkbox" checked={form.isWicket} onChange={(e) => set('isWicket', e.target.checked)}
+                    style={{ width: 'auto' }} />
+                  Wicket
+                </label>
+                {form.isWicket && (
+                  <>
+                    {select('Wicket Type', 'wicket', WICKET_TYPES.map((type) => [type, type]))}
+                    {select('Dismissed Batter', 'dismissedId',
+                      [ball.striker_id, ball.non_striker_id].map((id) => [id, getPlayerName(players, id)]))}
+                    {needsFielder && select('Fielder', 'fielderId', bowling.map((player) => [player.id, player.player_name]))}
+                    {needsNewBatter && select('New Batter', 'newBatterId', batting.map((player) => [player.id, player.player_name]))}
+                  </>
+                )}
+                {runsAllowed && select('Runs', 'runs', [0, 1, 2, 3, 4, 5, 6]
+                  .filter((value) => value > 0 || !['bye', 'leg_bye'].includes(ball.extras_type))
+                  .map((value) => [value, value]))}
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button type="button" className="admin-button" disabled={disabled || incomplete || !form.dismissedId || form.runs === ''}
+                    onClick={save}>Save</button>
+                  <button type="button" className="admin-button" onClick={() => setEditingId(null)}>Cancel</button>
+                </div>
+              </>
+            )}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function AdminScoring({ token, teams, players, matches, innings, results, deliveries, onRefreshLive, onBeginWrite, onEndWrite }) {
   const [selectedMatchId, setSelectedMatchId] = useState('')
   const [tossWinnerId, setTossWinnerId] = useState('')
   const [tossDecision, setTossDecision] = useState('Bat')
@@ -687,12 +1709,27 @@ function AdminScoring({ token, teams, players, matches, innings, deliveries, onR
   const [wicketType, setWicketType] = useState('Bowled')
   const [fielderId, setFielderId] = useState('')
   const [showWicket, setShowWicket] = useState(false)
+  const [wicketRuns, setWicketRuns] = useState(0)
   const [noBallRuns, setNoBallRuns] = useState('0')
   const [oversInput, setOversInput] = useState('10')
   const [busy, setBusy] = useState(false)
   const [restartBusy, setRestartBusy] = useState(false)
-  const [scoreSync, setScoreSync] = useState(false)
   const [message, messageError, showResult] = useMessage()
+
+  // balls line me lagkar save hoti hain, admin ko wait nahi karna padta
+  const [saving, setSaving] = useState(0)
+  const queueRef = useRef(Promise.resolve())
+  const queuedRef = useRef(0)
+  const failRef = useRef(0)
+  const handledSeqRef = useRef(0)
+  const lastClickRef = useRef(0)
+
+  useEffect(() => {
+    if (!saving) return undefined
+    const warn = (event) => { event.preventDefault(); event.returnValue = '' }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [saving])
 
   const sortedMatches = useMemo(() => [...matches].sort(byMatchNumber), [matches])
 
@@ -758,8 +1795,11 @@ function AdminScoring({ token, teams, players, matches, innings, deliveries, onR
     }
   }, [selectedMatch?.id, selectedMatch?.toss_winner_team_id, selectedMatch?.toss_decision, isUpcoming])
 
+  useEffect(() => { handledSeqRef.current = 0 }, [currentInnings?.id])
+
   useEffect(() => {
-    if (!latestBall) return
+    // jo ball yahin se dali hai uske players pehle hi set ho chuke hain
+    if (!latestBall || Number(latestBall.sequence_no) <= handledSeqRef.current) return
 
     let nextStriker = latestBall.striker_id
     let nextNonStriker = latestBall.non_striker_id
@@ -782,7 +1822,7 @@ function AdminScoring({ token, teams, players, matches, innings, deliveries, onR
 
   // chune hue players database me save karo, taaki Live Score par turant dikhen
   useEffect(() => {
-    if (!currentInnings?.id || busy || (!strikerId && !nonStrikerId && !bowlerId)) return undefined
+    if (!currentInnings?.id || busy || saving || (!strikerId && !nonStrikerId && !bowlerId)) return undefined
     const timer = window.setTimeout(async () => {
       const { error } = await supabase.rpc('cricket_admin_set_live_players', {
         p_token: token,
@@ -792,10 +1832,10 @@ function AdminScoring({ token, teams, players, matches, innings, deliveries, onR
         p_bowler_id: bowlerId || null,
         p_after_seq: Number(latestBall?.sequence_no || 0),
       })
-      if (error) showResult('Live players save nahi hue: ' + error.message, true)
+      if (error) showResult('Unable to save live players: ' + error.message, true)
     }, 300)
     return () => window.clearTimeout(timer)
-  }, [currentInnings?.id, strikerId, nonStrikerId, bowlerId, latestBall?.sequence_no, busy])
+  }, [currentInnings?.id, strikerId, nonStrikerId, bowlerId, latestBall?.sequence_no, busy, saving])
 
   useEffect(() => {
     setOversInput(String(selectedMatch?.total_overs || 10))
@@ -806,11 +1846,12 @@ function AdminScoring({ token, teams, players, matches, innings, deliveries, onR
   async function run(fallback, task) {
     setBusy(true)
     showResult('')
+    await queueRef.current // pehle bachi hui balls save hone do
     try { await task() } catch (err) { showResult(err.message || fallback, true) } finally { setBusy(false) }
   }
 
     async function restartMatch() {
-    if (!selectedMatch || !['Live', 'Innings Break', 'Completed'].includes(selectedMatch.status) || restartBusy || busy) {
+    if (!selectedMatch || !['Live', 'Innings Break', 'Completed', 'Cancelled'].includes(selectedMatch.status) || restartBusy || busy || saving > 0) {
       return
     }
 
@@ -850,7 +1891,7 @@ function AdminScoring({ token, teams, players, matches, innings, deliveries, onR
   }
 
   async function cancelToss() {
-    if (!window.confirm(`Match ${selectedMatch.match_number || ''} ka toss hatana hai?`)) return
+    if (!window.confirm(`Match ${selectedMatch.match_number || ''} - remove the toss?`)) return
 
     await run('Unable to remove toss.', async () => {
       await callRpc('cricket_admin_remove_toss', {
@@ -981,6 +2022,26 @@ function AdminScoring({ token, teams, players, matches, innings, deliveries, onR
     })
   }
 
+  async function editBall(ball, change) {
+    await run('Unable to edit the ball.', async () => {
+      await callRpc('cricket_admin_edit_ball', {
+        p_token: token,
+        p_delivery_id: ball.id,
+        p_runs: change.runs,
+        p_wicket_type: change.wicket,
+        p_dismissed_player_id: change.dismissedId,
+        p_fielder_id: change.fielderId,
+        p_new_batter_id: change.newBatterId,
+      }, 'Unable to edit the ball.')
+
+      const [striker, nonStriker] = applyBallEdit(currentDeliveries, ball.id, change).ends(strikerId, nonStrikerId)
+      setStrikerId(striker || '')
+      setNonStrikerId(nonStriker || '')
+      await onRefreshLive(selectedMatch.id)
+      showResult('Ball updated.')
+    })
+  }
+
   async function recordBall({ batterRuns = 0, extrasType = 'none', extrasRuns = 0, wicket = null }) {
     if (!currentInnings || !strikerId || !nonStrikerId || !bowlerId) {
       return showResult('Select striker, non-striker and bowler before scoring.', true)
@@ -989,72 +2050,109 @@ function AdminScoring({ token, teams, players, matches, innings, deliveries, onR
     if (wicket && !dismissedId) return showResult('Select the dismissed batter.', true)
     if (wicket && requiresFielder && !fielderId) return showResult('Select the fielder for this dismissal.', true)
 
-    await run('Unable to save delivery.', async () => {
-      const totalRuns = batterRuns + extrasRuns
-      const isLegalBall = extrasType !== 'wide' && extrasType !== 'no_ball'
+    // galti se double click se 2 ball na chali jayein
+    if (Date.now() - lastClickRef.current < 400) return
+    if (Number(currentInnings.legal_balls || 0) >= Number(selectedMatch.total_overs) * 6) {
+      return showResult('All overs have been bowled.', true)
+    }
+    lastClickRef.current = Date.now()
 
-      // Score, batter figures aur striker ko ek saath dikhane ke liye
-      // refresh complete hone tak score panel ko temporarily hold karo.
-      setScoreSync(true)
-      onBeginWrite(currentInnings.id, {
-        runs: totalRuns,
-        balls: isLegalBall ? 1 : 0,
-        wickets: wicket && wicket !== 'Retired Hurt' ? 1 : 0,
-      })
+    const matchId = selectedMatch.id
+    const totalRuns = batterRuns + extrasRuns
+    const isLegalBall = extrasType !== 'wide' && extrasType !== 'no_ball'
+    const nextLegalBall = Number(currentInnings.legal_balls || 0) + (isLegalBall ? 1 : 0)
+    const overComplete = isLegalBall && nextLegalBall % 6 === 0
 
+    let nextStriker = strikerId
+    let nextNonStriker = nonStrikerId
+    if (getRunsForStrike({ total_runs: totalRuns, extras_type: extrasType }) % 2 === 1) {
+      ;[nextStriker, nextNonStriker] = [nextNonStriker, nextStriker]
+    }
+    if (overComplete) {
+      ;[nextStriker, nextNonStriker] = [nextNonStriker, nextStriker]
+    }
+    if (wicket) {
+      if (dismissedId === nextStriker) nextStriker = ''
+      if (dismissedId === nextNonStriker) nextNonStriker = ''
+    }
+
+    const params = {
+      p_token: token,
+      p_match_id: matchId,
+      p_striker_id: strikerId,
+      p_non_striker_id: nonStrikerId,
+      p_bowler_id: bowlerId,
+      p_batter_runs: batterRuns,
+      p_extras_type: extrasType,
+      p_extras_runs: extrasRuns,
+      p_wicket_type: wicket,
+      p_dismissed_player_id: wicket ? dismissedId : null,
+      p_fielder_id: wicket && requiresFielder ? fielderId : null,
+    }
+
+    // score, batter/bowler figures aur striker ek saath turant dikhao
+    const sequenceNo = Number(latestBall?.sequence_no || 0) + 1
+    const lastOverDone = latestBall?.is_legal && Number(latestBall.ball_number) === 6
+    onBeginWrite(currentInnings.id, {
+      runs: totalRuns,
+      balls: isLegalBall ? 1 : 0,
+      wickets: wicket && wicket !== 'Retired Hurt' ? 1 : 0,
+      ball: {
+        id: `temp-${Date.now()}`,
+        innings_id: currentInnings.id,
+        sequence_no: sequenceNo,
+        over_number: Number(latestBall?.over_number || 0) + (lastOverDone ? 1 : 0),
+        ball_number: (Number(currentInnings.legal_balls || 0) % 6) + 1,
+        striker_id: strikerId,
+        non_striker_id: nonStrikerId,
+        bowler_id: bowlerId,
+        batter_runs: batterRuns,
+        extras_type: extrasType,
+        extras_runs: extrasRuns,
+        total_runs: totalRuns,
+        is_legal: isLegalBall,
+        wicket_type: wicket,
+        dismissed_player_id: params.p_dismissed_player_id,
+        fielder_id: params.p_fielder_id,
+      },
+    })
+    handledSeqRef.current = sequenceNo
+    setWicketRuns(0)
+    setStrikerId(nextStriker)
+    setNonStrikerId(nextNonStriker)
+    if (overComplete) setBowlerId('')
+    setShowWicket(false)
+    setDismissedId('')
+    setFielderId('')
+    showResult('')
+
+    queuedRef.current += 1
+    setSaving(queuedRef.current)
+    const failCount = failRef.current
+
+    queueRef.current = queueRef.current.then(async () => {
       let data
       try {
-        data = await callRpc('cricket_admin_record_delivery', {
-        p_token: token,
-        p_match_id: selectedMatch.id,
-        p_striker_id: strikerId,
-        p_non_striker_id: nonStrikerId,
-        p_bowler_id: bowlerId,
-        p_batter_runs: batterRuns,
-        p_extras_type: extrasType,
-        p_extras_runs: extrasRuns,
-        p_wicket_type: wicket,
-        p_dismissed_player_id: wicket ? dismissedId : null,
-        p_fielder_id: wicket && requiresFielder ? fielderId : null,
-        }, 'Unable to save delivery.')
+        // pehle wali ball fail hui ho to aage wali mat bhejo
+        if (failCount === failRef.current) {
+          data = await callRpc('cricket_admin_record_delivery', params, 'Unable to save delivery.')
+        }
       } catch (err) {
-        onEndWrite()
-        await onRefreshLive(selectedMatch.id) // fail hua to asli score wapas lao
-        setScoreSync(false)
-        throw err
+        failRef.current += 1
+        handledSeqRef.current = 0
+        setStrikerId(params.p_striker_id)
+        setNonStrikerId(params.p_non_striker_id)
+        setBowlerId(params.p_bowler_id)
+        showResult((err.message || 'Unable to save delivery.') + ' Check the score and enter the ball again.', true)
       }
       onEndWrite()
+      queuedRef.current -= 1
+      setSaving(queuedRef.current)
 
-      let nextStriker = strikerId
-      let nextNonStriker = nonStrikerId
-      const nextLegalBall = Number(currentInnings.legal_balls || 0) + (isLegalBall ? 1 : 0)
-      const overComplete = isLegalBall && nextLegalBall > 0 && nextLegalBall % 6 === 0
-
-      if (getRunsForStrike({ total_runs: totalRuns, extras_type: extrasType }) % 2 === 1) {
-        ;[nextStriker, nextNonStriker] = [nextNonStriker, nextStriker]
+      if (data?.innings_completed) showResult('Innings completed.')
+      if (!queuedRef.current) {
+        onRefreshLive(matchId) // wait nahi karte, agli ball turant ja sake
       }
-
-      if (overComplete) {
-        ;[nextStriker, nextNonStriker] = [nextNonStriker, nextStriker]
-      }
-
-      if (wicket) {
-        if (dismissedId === nextStriker) nextStriker = ''
-        if (dismissedId === nextNonStriker) nextNonStriker = ''
-      }
-
-      setStrikerId(nextStriker)
-      setNonStrikerId(nextNonStriker)
-      if (overComplete) setBowlerId('')
-
-      setShowWicket(false)
-      setDismissedId('')
-      setFielderId('')
-      showResult(data?.innings_completed ? 'Innings completed.' : 'Delivery saved.')
-      // Sirf is match ka data lao; panel tabhi wapas dikhao jab
-      // delivery stats aur updated striker/non-striker dono ready hon.
-      await onRefreshLive(selectedMatch.id)
-      setScoreSync(false)
     })
   }
 
@@ -1071,13 +2169,13 @@ function AdminScoring({ token, teams, players, matches, innings, deliveries, onR
         <button
           type="button"
           onClick={restartMatch}
-          disabled={!selectedMatch || !['Live', 'Innings Break', 'Completed'].includes(selectedMatch.status) || restartBusy}
+          disabled={!selectedMatch || !['Live', 'Innings Break', 'Completed', 'Cancelled'].includes(selectedMatch.status) || restartBusy || saving > 0}
           style={{
             ...dangerButtonStyle,
             padding: '7px 10px',
             fontSize: 11,
             whiteSpace: 'nowrap',
-            ...(restartBusy || !selectedMatch || !['Live', 'Innings Break', 'Completed'].includes(selectedMatch.status)
+            ...(restartBusy || !selectedMatch || !['Live', 'Innings Break', 'Completed', 'Cancelled'].includes(selectedMatch.status)
               ? disabledButtonStyle : {}),
           }}
         >
@@ -1087,7 +2185,7 @@ function AdminScoring({ token, teams, players, matches, innings, deliveries, onR
 
       <label className="admin-label">
         Select Match
-        <select value={selectedMatchId} onChange={(event) => setSelectedMatchId(event.target.value)} className="admin-control">
+        <select value={selectedMatchId} disabled={saving > 0} onChange={(event) => setSelectedMatchId(event.target.value)} className="admin-control">
           <option value="">Select match</option>
           {sortedMatches.map((match) => (
             <option key={match.id} value={match.id} style={match.status === 'Completed'
@@ -1095,7 +2193,7 @@ function AdminScoring({ token, teams, players, matches, innings, deliveries, onR
               : match.status === 'Upcoming'
                 ? { background: '#fff', color: '#172033' }
                 : { background: '#fde8e8', color: '#a52d2d' }}>
-              {match.status === 'Completed' ? '✅' : match.status === 'Upcoming' ? '🕒' : '🔴'} Match {match.match_number || '—'} · {getTeamName(teams, match.team1_id)} vs {getTeamName(teams, match.team2_id)} · {match.status}
+              {match.status === 'Completed' ? '✅' : match.status === 'Cancelled' ? '⛔' : match.status === 'Upcoming' ? '🕒' : '🔴'} Match {match.match_number || '—'} · {getStageLabel(match) !== 'League' ? `${getStageLabel(match)} · ` : ''}{getTeamName(teams, match.team1_id)} vs {getTeamName(teams, match.team2_id)} · {match.status}
             </option>
           ))}
         </select>
@@ -1166,6 +2264,13 @@ function AdminScoring({ token, teams, players, matches, innings, deliveries, onR
         </button>
       )}
 
+      {selectedMatch && (isBreak || ['Completed', 'Cancelled'].includes(selectedMatch.status)) && (
+        <div style={{ marginTop: 18 }}>
+          <LiveScoreBox match={selectedMatch} teams={teams} innings={innings} results={results}
+            deliveries={deliveries} players={players} />
+        </div>
+      )}
+
       {selectedMatch && isBreak && (
         <div style={{ marginTop: 18, display: 'grid', gap: 13 }}>
           <h4 style={{ margin: 0 }}>Start Second Innings</h4>
@@ -1185,7 +2290,7 @@ function AdminScoring({ token, teams, players, matches, innings, deliveries, onR
           <div style={scoreBoxStyle}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
               <h4 style={{ margin: 0, fontSize: 17, color: '#fff' }}>{getTeamName(teams, currentInnings.batting_team_id)}</h4>
-              <span style={{ fontSize: 28, fontWeight: 800, color: '#fff' }}>
+              <span style={{ fontSize: 34, fontWeight: 900, color: '#fff' }}>
                 {currentInnings.total_runs}/{currentInnings.wickets}
               </span>
             </div>
@@ -1195,6 +2300,7 @@ function AdminScoring({ token, teams, players, matches, innings, deliveries, onR
             </div>
             <PlayerRows balls={currentDeliveries} players={players}
               strikerId={strikerId} nonStrikerId={nonStrikerId} bowlerId={bowlerId} />
+            <RecentBalls inningsItem={currentInnings} deliveries={deliveries} />
             {currentInnings.innings_number === 2 && (
               <RunsNeeded target={target} inningsItem={currentInnings} totalOvers={selectedMatch.total_overs} />
             )}
@@ -1280,15 +2386,26 @@ function AdminScoring({ token, teams, players, matches, innings, deliveries, onR
                   </select>
                 </label>
 
+                {wicketType === 'Run Out' && (
+                  <label className="admin-label">
+                    Runs completed
+                    <select value={wicketRuns} onChange={(e) => setWicketRuns(Number(e.target.value))} className="admin-control">
+                      {[0, 1, 2, 3, 4].map((runs) => <option key={runs} value={runs}>{runs}</option>)}
+                    </select>
+                  </label>
+                )}
                 {requiresFielder && playerSelect('Fielder', fielderId, setFielderId, bowlingPlayers)}
 
-                <button type="button" onClick={() => recordBall({ wicket: wicketType })} disabled={scoreDisabled}
+                <button type="button" onClick={() => recordBall({ wicket: wicketType, batterRuns: wicketType === 'Run Out' ? wicketRuns : 0 })} disabled={scoreDisabled}
                   className="admin-button admin-button-danger">
                   {busy ? 'Saving...' : 'Confirm Wicket'}
                 </button>
               </div>
             )}
           </div>
+
+          <BallEditor key={currentInnings.id} balls={currentDeliveries} players={players}
+            disabled={busy || saving > 0} onSave={editBall} />
 
           {latestBall && (
             <p style={{ fontSize: 11, color: '#78849a', margin: 0 }}>
@@ -1298,6 +2415,23 @@ function AdminScoring({ token, teams, players, matches, innings, deliveries, onR
             </p>
           )}
         </div>
+      )}
+      {selectedMatch?.status === 'Completed' && (
+        <AwardPicker key={`award-${selectedMatch.id}`} token={token} teams={teams}
+          awardKey={`match:${selectedMatch.id}`} label="Man of the Match"
+          rows={getStatRows(
+            deliveries.filter((ball) => matchInnings.some((item) => item.id === ball.innings_id)),
+            players.filter((player) => [selectedMatch.team1_id, selectedMatch.team2_id].includes(player.team_id)),
+            // jeetne wali team ke players upar, phir haari hui team ke
+            innings).sort((a, b) => {
+              const winnerId = results.find((item) => item.match_id === selectedMatch.id)?.winner_team_id
+              return Number(b.teamId === winnerId) - Number(a.teamId === winnerId)
+            })} />
+      )}
+
+      {selectedMatch && (
+        <ExtrasAdmin key={selectedMatch.id} token={token} match={selectedMatch} matchInnings={matchInnings}
+          teams={teams} players={players} onRefreshLive={onRefreshLive} />
       )}
             <MessageBox message={message} isError={messageError} style={{ marginTop: 15 }} />
     </div>
@@ -1338,20 +2472,20 @@ function PlayoffSettings({ token, season, matches, onRefresh }) {
         ))}
       </div>
       <p style={{ fontSize: 11, color: '#78849a', lineHeight: 1.6, marginTop: 10 }}>
-        1 Semi Final: 2nd vs 3rd, winner vs 1st in Grand Final.<br />
-        2 Semi Finals: 1st vs 2nd, loser vs 3rd, dono winners Grand Final me.
+        1 SF: 2nd vs 3rd · 2 SF: 1st vs 2nd, loser vs 3rd
       </p>
       <MessageBox message={message} isError={messageError} />
     </div>
   )
 }
 
-function AdminDashboard({ token, activeSeason, seasons, teams, players, matches, innings, deliveries, onRefresh, onRefreshLive, onBeginWrite, onEndWrite, onLogout }) {
+function AdminDashboard({ token, activeSeason, seasons, teams, players, matches, innings, results, deliveries, onRefresh, onRefreshLive, onBeginWrite, onEndWrite, onLogout }) {
   const [seasonNumberInput, setSeasonNumberInput] = useState('')
   const [savingSeason, setSavingSeason] = useState(false)
   const [importing, setImporting] = useState(false)
   const [teamLock, setTeamLock] = useState(false)
   const [lockLoading, setLockLoading] = useState(true)
+  const [lockOverride, setLockOverride] = useState(null)
   const [editingTeamId, setEditingTeamId] = useState(null)
   const [editTeamName, setEditTeamName] = useState('')
   const [editLogoUrl, setEditLogoUrl] = useState('')
@@ -1390,6 +2524,9 @@ function AdminDashboard({ token, activeSeason, seasons, teams, players, matches,
       ongoingSeason ? getSeasonNumber(ongoingSeason.season_name) || nextSeasonNumber : nextSeasonNumber
     ))
   }, [activeSeason?.id, activeSeason?.season_name, nextSeasonNumber])
+
+  const isLocked = lockOverride ?? teamLock
+  const controlLocked = isLocked || lockLoading
 
   // busy flag set karo, message clear karo, task chalao, error par message dikhao
   async function run(setBusy, fallback, task, on = true, off = false) {
@@ -1441,7 +2578,7 @@ function AdminDashboard({ token, activeSeason, seasons, teams, players, matches,
 
   async function importAuctionTeams() {
     if (!ongoingSeason) return showMessage('Save a new season number before importing Auction teams.', true)
-    if (teamLock) return showMessage('Import is locked because a match has already started.', true)
+    if (isLocked) return showMessage('Import is locked. Unlock it first.', true)
     if (!window.confirm('Import all Auction teams and their sold, non-test players? Existing imported records will not be duplicated.')) return
 
     await run(setImporting, 'Unable to import Auction teams.', async () => {
@@ -1637,7 +2774,7 @@ function AdminDashboard({ token, activeSeason, seasons, teams, players, matches,
   }
 
   async function deleteTeam(team) {
-    if (teamLock || actionLoading) return
+    if (isLocked || actionLoading) return
 
     const usedInMatch = matches.some((match) => match.team1_id === team.id || match.team2_id === team.id)
     if (usedInMatch) return showMessage('This team is already linked to a match. It cannot be deleted.', true)
@@ -1651,10 +2788,9 @@ function AdminDashboard({ token, activeSeason, seasons, teams, players, matches,
   }
 
   async function deleteAllTeams() {
-    if (!ongoingSeason || teamLock || actionLoading) return
-    if (matches.length) return showMessage('Delete All is unavailable because this season already has matches.', true)
+    if (!ongoingSeason || isLocked || actionLoading) return
     if (!teams.length) return showMessage('There are no imported teams to delete.', true)
-    if (!window.confirm(`Delete ALL ${teams.length} imported teams and their associated players? This cannot be undone.`)) return
+    if (!window.confirm(`Delete ALL ${teams.length} imported teams and their associated players?${matches.length ? ' This season already has matches, so match data may also be affected.' : ''} This cannot be undone.`)) return
 
     await run(setActionLoading, 'Unable to delete all teams.', async () => {
       await callRpc('cricket_admin_delete_all_teams', { p_token: token, p_season_id: ongoingSeason.id })
@@ -1713,8 +2849,7 @@ function AdminDashboard({ token, activeSeason, seasons, teams, players, matches,
     })
   }
 
-  const controlLocked = teamLock || lockLoading
-  const allDeleteBlocked = controlLocked || matches.length > 0 || teams.length === 0
+  const allDeleteBlocked = controlLocked || teams.length === 0
   const lastMatchNumber = matches.reduce((max, item) => Math.max(max, Number(item.match_number || 0)), 0)
 
   return (
@@ -1735,7 +2870,7 @@ function AdminDashboard({ token, activeSeason, seasons, teams, players, matches,
               {savingSeason ? 'Saving...' : ongoingSeason ? 'Save Season' : 'Create Season'}
             </button>
           </div>
-          <p style={{ color: '#78849a', fontSize: 11, marginTop: 6 }}>Season number set karne ke liye</p>
+          <p style={{ color: '#78849a', fontSize: 11, marginTop: 6 }}>Set the season number.</p>
         </form>
 
         <div>
@@ -1743,17 +2878,18 @@ function AdminDashboard({ token, activeSeason, seasons, teams, players, matches,
             style={{ ...adminButtonStyle, minHeight: 40, ...(controlLocked || !ongoingSeason ? disabledButtonStyle : {}) }}>
             {importing ? 'Importing...' : 'Import Auction Teams & Players'}
           </button>
-          <p style={{ color: '#78849a', fontSize: 11, marginTop: 6 }}>Auction se teams aur sold players lane ke liye</p>
+          <p style={{ color: '#78849a', fontSize: 11, marginTop: 6 }}>Import teams and sold players.</p>
         </div>
                 <button type="button" onClick={() => setShowTeams(!showTeams)}
           style={{ ...adminButtonStyle, minHeight: 40, marginLeft: 'auto' }}>
-          {showTeams ? 'Back' : 'Teams'}
+          {showTeams ? 'Back' : 'Schedule & Teams'}
         </button>
       </div>
 
       <div className="admin-dashboard-card" style={{ maxWidth: 850, textAlign: 'left', padding: 25 }}>
             <div style={{ display: showTeams ? 'none' : 'block' }}>
         <AdminScoring
+          results={results}
           token={token}
           teams={teams}
           players={players}
@@ -1765,10 +2901,13 @@ function AdminDashboard({ token, activeSeason, seasons, teams, players, matches,
           onEndWrite={onEndWrite}
         />
 
+        </div>
+
+        <div style={{ display: showTeams ? 'block' : 'none' }}>
         <div className="admin-box">
           <h3 style={{ fontSize: 17, marginBottom: 8 }}>League Schedule Generator</h3>
           <p style={{ fontSize: 12, color: '#78849a', lineHeight: 1.6 }}>
-            Choose how many times each pair of teams should play. The generator creates a balanced fixture order and preserves all existing matches.
+            Set how many times each pair plays.
           </p>
 
           <div style={{ display: 'flex', gap: 10, alignItems: 'end', flexWrap: 'wrap', marginTop: 14 }}>
@@ -1786,7 +2925,7 @@ function AdminDashboard({ token, activeSeason, seasons, teams, players, matches,
           </div>
 
           <p style={{ fontSize: 11, color: '#78849a', lineHeight: 1.6, marginTop: 10 }}>
-            Example: 2 means every pair plays 2 matches in total. New matches start with 10 overs and Upcoming status. You can change overs before a match starts.
+            New matches start with 10 overs.
           </p>
 
           {teams.length < 2 && <p style={{ color: '#a56b00', fontSize: 12, marginTop: 10 }}>Import at least two teams to generate a schedule.</p>}
@@ -1838,6 +2977,12 @@ function AdminDashboard({ token, activeSeason, seasons, teams, players, matches,
         </div>
 
                   {ongoingSeason && <PlayoffSettings token={token} season={ongoingSeason} matches={matches} onRefresh={onRefresh} />}
+          {activeSeason && (
+            <div className="admin-box">
+              <AwardPicker key={activeSeason.id} token={token} teams={teams} rows={getStatRows(deliveries, players, innings)}
+                awardKey={`series:${activeSeason.id}`} label="Player of the Series" />
+            </div>
+          )}
         </div>
 
         {showTeams && (
@@ -1853,15 +2998,16 @@ function AdminDashboard({ token, activeSeason, seasons, teams, players, matches,
             </button>
           </div>
 
-          <div style={{ marginTop: 15, padding: 12, borderRadius: 8, background: teamLock ? '#fff1f1' : '#edf8f1', color: teamLock ? '#a52d2d' : '#21834c', fontSize: 12, fontWeight: 700 }}>
-            {lockLoading ? 'Checking team management status...' : teamLock
-              ? 'Team management locked: a match has started. Edit and delete controls are disabled.'
-              : 'Team management unlocked: no match has started.'}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginTop: 15, padding: 12, borderRadius: 8, background: isLocked ? '#fff1f1' : '#edf8f1', color: isLocked ? '#a52d2d' : '#21834c', fontSize: 12, fontWeight: 700 }}>
+            <span>{lockLoading ? 'Checking lock status...' : isLocked ? 'Team management is locked.' : 'Team management is unlocked.'}</span>
+            <button type="button" className="admin-button" disabled={lockLoading} onClick={() => setLockOverride(!isLocked)}>
+              {isLocked ? 'Unlock' : 'Lock'}
+            </button>
           </div>
 
-          {matches.length > 0 && !teamLock && (
+          {matches.length > 0 && !isLocked && (
             <p style={{ color: '#9a6500', fontSize: 11, marginTop: 10 }}>
-              Individual teams already used in a scheduled match cannot be deleted. Delete All is disabled while matches exist.
+              Individual teams already used in a scheduled match cannot be deleted.
             </p>
           )}
 
@@ -2075,6 +3221,7 @@ const readDataCache = () => {
 
 function App() {
   const [cache] = useState(readDataCache)
+  const matchExtras = useMatchExtras()
   const [synced, setSynced] = useState(false)
   const [activePage, setActivePage] = useState(() => {
     const savedPage = localStorage.getItem(ACTIVE_PAGE_KEY)
@@ -2209,6 +3356,7 @@ function App() {
       legal_balls: Number(item.legal_balls || 0) + change.balls,
       wickets: Number(item.wickets || 0) + change.wickets,
     }))
+    if (change.ball) setDeliveries((current) => [...current, change.ball])
   }, [])
 
   const endWrite = useCallback(() => {
@@ -2524,13 +3672,31 @@ function App() {
   const sortMatches = (list) => [...list].sort(byMatchNumber)
   const matchesWithStatus = (...statuses) => sortMatches(matches.filter((match) => statuses.includes(match.status)))
 
-  const liveMatches = matchesWithStatus('Live', 'Innings Break')
+  const liveMatches = sortMatches(matches.filter((match) => ['Live', 'Innings Break'].includes(match.status) ||
+    (match.status === 'Completed' && matchExtras.extras[match.id]?.super_over?.status === 'live')))
+  // Super Over jeetne wali team ko result me winner dikhao
+  const superWins = Object.values(matchExtras.extras).filter((row) => row.super_over?.winnerId)
+  const shownResults = [
+    ...results.filter((item) => !superWins.some((row) => row.match_id === item.match_id)),
+    ...superWins.map((row) => ({
+      ...results.find((item) => item.match_id === row.match_id),
+      match_id: row.match_id,
+      winner_team_id: row.super_over.winnerId,
+      result_description: `${getTeamName(teams, row.super_over.winnerId)} won the Super Over`,
+      superOver: true,
+    })),
+  ]
   const upcomingMatches = matchesWithStatus('Upcoming')
-  const completedMatches = matchesWithStatus('Completed')
-  const completedTime = (match) =>
-    Date.parse(results.find((item) => item.match_id === match.id)?.completed_at || 0) || 0
+  const completedMatches = matchesWithStatus('Completed', 'Cancelled')
+  const completedTime = (match) => Date.parse(results.find((item) => item.match_id === match.id)?.completed_at ||
+    matchExtras.extras[match.id]?.updated_at || 0) || 0
   const lastCompleted = [...completedMatches].sort((a, b) => completedTime(b) - completedTime(a)).slice(0, 1)
   const tossDoneMatches = upcomingMatches.filter((match) => match.toss_winner_team_id)
+  const grandFinal = matches.find((match) =>
+    /final/i.test(getStageLabel(match)) && !/semi|quarter/i.test(getStageLabel(match)))
+  const noUpcomingText = !matches.length || (grandFinal && grandFinal.status !== 'Completed')
+    ? 'No upcoming matches scheduled.'
+    : grandFinal ? 'Tournament completed.' : 'Playoffs coming soon.'
 
   async function openMatch(match) {
     setSelectedMatch(match)
@@ -2564,7 +3730,7 @@ function App() {
             match={match}
             teams={teams}
             innings={innings}
-            results={results}
+            results={shownResults}
             deliveries={deliveries}
             players={players}
             showToss={showToss}
@@ -2580,8 +3746,10 @@ function App() {
 
     return matchList.map((match) => (
       <div key={match.id} className="match-details-page">
-        <LiveScoreBox match={match} teams={teams} innings={innings} results={results}
+        <LiveScoreBox match={match} teams={teams} innings={innings} results={shownResults}
           deliveries={deliveries} players={players} />
+
+        <SuperOverScorecards match={match} teams={teams} players={players} />
 
         {[...getMatchInnings(innings, match.id)].reverse().map((inningsItem) => (
           <InningsScorecard key={inningsItem.id} inningsItem={inningsItem}
@@ -2599,6 +3767,7 @@ function App() {
 
       return (
         <AdminDashboard
+          results={shownResults}
           token={adminToken}
           activeSeason={activeSeason}
           seasons={seasons}
@@ -2646,7 +3815,7 @@ function App() {
           match={matches.find((item) => item.id === selectedMatch.id) || selectedMatch}
           teams={teams}
           innings={innings}
-          results={results}
+          results={shownResults}
           deliveries={deliveries}
           players={players}
           onBack={() => setSelectedMatch(null)}
@@ -2658,9 +3827,8 @@ function App() {
       return (
         <>
           <section className="content-section">
-            <div className="section-heading">
-              <h2>Live Matches</h2>
-              <span className="live-indicator">LIVE</span>
+            <div className="section-heading" style={{ justifyContent: 'flex-start' }}>
+              <span className="live-indicator" style={{ padding: '6px 14px', borderRadius: 20, background: '#fde8e8', color: '#8f1d1d', fontSize: 12 }}>● LIVE</span>
             </div>
             {/* ek hi box: live match, warna toss ho chuka agla match, warna pichla result */}
             {renderLiveMatches(liveMatches.length ? liveMatches
@@ -2669,7 +3837,7 @@ function App() {
 
           <section className="content-section">
             <div className="section-heading"><h2>Upcoming Match</h2></div>
-            {renderMatchList(upcomingMatches.filter((match) => !match.toss_winner_team_id).slice(0, 1), 'No upcoming matches scheduled.')}
+            {renderMatchList(upcomingMatches.filter((match) => !match.toss_winner_team_id).slice(0, 1), noUpcomingText)}
           </section>
         </>
       )
@@ -2720,30 +3888,20 @@ function App() {
     }
 
     if (activePage === 'Points Table') {
+      const leagueTable = getLeagueTable(pointsTable, matches, innings, shownResults, players)
       return (
         <section className="content-section">
-          <div className="section-heading"><h2>Points Table</h2></div>
-          {pointsTable.length === 0 ? (
-            <div className="empty-state">Points table is not available yet.</div>
-          ) : (
-            <DataTable
-              head={['Team', 'MP', 'W', 'L', 'T', 'NR', 'Pts', 'NRR']}
-              rows={pointsTable.map((row) => (
-                <tr key={row.id}>
-                  <td>{getTeamName(teams, row.team_id)}</td>
-                  <td>{row.matches_played}</td>
-                  <td>{row.wins}</td>
-                  <td>{row.losses}</td>
-                  <td>{row.ties}</td>
-                  <td>{row.no_results}</td>
-                  <td><strong>{row.points}</strong></td>
-                  <td>{Number(row.net_run_rate).toFixed(3)}</td>
-                </tr>
-              ))}
-            />
-          )}
+          {pointsTable.length === 0
+            ? <div className="empty-state">Points table is not available yet.</div>
+            : <PointsBoard rows={leagueTable} teams={teams} matches={matches} />}
+          <PlayoffFlow season={activeSeason} matches={matches} results={shownResults}
+            pointsTable={leagueTable} teams={teams} />
         </section>
       )
+    }
+
+    if (activePage === 'Player Stats') {
+      return <PlayerStats seasonId={activeSeason.id} matches={matches} innings={innings} deliveries={deliveries} players={players} teams={teams} />
     }
 
     if (activePage === 'Results') {
@@ -2761,11 +3919,15 @@ function App() {
   const openPage = (page) => { setSelectedMatch(null); setActivePage(page) }
 
   return (
+    <ExtrasContext.Provider value={matchExtras}>
     <div className="app">
       <header className="site-header">
         <div className="header-inner">
           <div className="brand">
-            <div className="brand-logo">🏏</div>
+            <div className="brand-logo">
+              <img src="/tpl-logo.png.jpg" alt="TPL logo"
+                style={{ width: '100%', height: '100%', objectFit: 'contain', borderRadius: 12 }} />
+            </div>
             <h3>
               Tawarewadi Premier League {new Date(
                 matches.find((match) => match.scheduled_at)?.scheduled_at ||
@@ -2795,7 +3957,7 @@ function App() {
       </header>
 
       <main className="main-content">
-        {activeSeason && activePage !== 'Admin' && (
+        {activeSeason && !['Admin', 'Live Score'].includes(activePage) && (
           <div className="season-label">
             <span className="season-dot" />
             {activeSeason.season_name}
@@ -2808,6 +3970,7 @@ function App() {
         <p>© {new Date().getFullYear()} Tawarewadi Premier League | Cricket Tournament</p>
       </footer>
     </div>
+    </ExtrasContext.Provider>
   )
 }
 
