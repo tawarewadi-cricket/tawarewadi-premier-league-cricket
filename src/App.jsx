@@ -1128,6 +1128,11 @@ function InningsScorecard({ inningsItem, deliveries, players, teams }) {
     .sort((a, b) => a.sequence_no - b.sequence_no)
   const batting = calculateBatting(balls, players)
   const bowling = calculateBowling(balls)
+  balls.forEach((ball) => [ball.striker_id, ball.non_striker_id].forEach((id) => {
+    if (id && !batting.some((row) => row.player_id === id)) {
+      batting.push({ player_id: id, runs: 0, balls: 0, fours: 0, sixes: 0, dismissal: 'not out' })
+    }
+  }))
 
   // jin players ne abhi ball nahi kheli / daali, unhe bhi table me dikhao
   const saved = inningsItem.is_completed ? null : getSavedPlayers(inningsItem, balls)
@@ -1160,7 +1165,7 @@ function InningsScorecard({ inningsItem, deliveries, players, teams }) {
       </div>
 
       <h4>Batting</h4>
-      <div style={{ background: '#eaf4ff', border: '1px solid #c8def5', borderRadius: 9, padding: 5, color: '#183451' }}>
+      <div style={{ color: '#1f2937' }}>
       <DataTable
         head={['Batter', 'R', 'B', '4s', '6s', 'SR']}
         empty="Batting data not available"
@@ -1188,7 +1193,7 @@ function InningsScorecard({ inningsItem, deliveries, players, teams }) {
       </div>
 
       <h4>Bowling</h4>
-      <div style={{ background: '#eaf4ff', border: '1px solid #c8def5', borderRadius: 9, padding: 5, color: '#183451' }}>
+      <div style={{ color: '#1f2937' }}>
       <DataTable
         head={['Bowler', 'O', 'R', 'M', 'W', 'ECO']}
         empty="Bowling data not available"
@@ -1203,6 +1208,40 @@ function InningsScorecard({ inningsItem, deliveries, players, teams }) {
       />
       </div>
     </section>
+  )
+}
+
+// Cricbuzz jaisa: upar innings tabs, niche ek innings ka scorecard
+function InningsTabs({ inningsList, deliveries, players, teams, startLatest = false }) {
+  const [selectedId, setSelectedId] = useState(null)
+  const shown = inningsList.find((item) => item.id === selectedId) ||
+    inningsList[startLatest ? inningsList.length - 1 : 0]
+  if (!shown) return null
+
+  return (
+    <div>
+      <div style={{ display: 'flex', gap: 8, margin: '14px 0 10px' }}>
+        {inningsList.map((item) => {
+          const active = item.id === shown.id
+          return (
+            <button key={item.id} type="button" onClick={() => setSelectedId(item.id)}
+              style={{
+                flex: 1, minWidth: 0, padding: '10px 8px', borderRadius: 9, cursor: 'pointer', color: '#111827',
+                border: '1px solid #e5e7eb', borderBottom: active ? '3px solid #16a34a' : '3px solid #e5e7eb',
+                background: active ? '#fff' : '#f3f4f6',
+              }}>
+              <strong style={{ display: 'block', fontSize: 13 }}>
+                {item.innings_number === 1 ? '1st' : '2nd'} Innings
+              </strong>
+              <span style={{ display: 'block', fontSize: 12, marginTop: 3, overflowWrap: 'anywhere' }}>
+                {getTeamName(teams, item.batting_team_id)} {item.total_runs}/{item.wickets} ({getOvers(item.legal_balls)})
+              </span>
+            </button>
+          )
+        })}
+      </div>
+      <InningsScorecard key={shown.id} inningsItem={shown} deliveries={deliveries} players={players} teams={teams} />
+    </div>
   )
 }
 
@@ -1232,15 +1271,9 @@ function MatchDetails({ match, teams, innings, results, deliveries, players, onB
 
       {matchInnings.length === 0 ? (
         <div className="empty-state">Scorecard will be available once the match starts.</div>
-      ) : matchInnings.map((inningsItem) => (
-        <InningsScorecard
-          key={inningsItem.id}
-          inningsItem={inningsItem}
-          deliveries={deliveries}
-          players={players}
-          teams={teams}
-        />
-      ))}
+      ) : (
+        <InningsTabs inningsList={matchInnings} deliveries={deliveries} players={players} teams={teams} />
+      )}
     </div>
   )
 }
@@ -1680,11 +1713,15 @@ function BallEditor({ balls, players, disabled, onSave }) {
                     {needsNewBatter && select('New Batter', 'newBatterId', batting.map((player) => [player.id, player.player_name]))}
                   </>
                 )}
-                {runsAllowed && select('Runs', 'runs', [0, 1, 2, 3, 4, 5, 6]
-                  .filter((value) => value > 0 || !['bye', 'leg_bye'].includes(ball.extras_type))
-                  .map((value) => [value, value]))}
+                {runsAllowed && (
+                  <label className="admin-label">
+                    Runs (0-6)
+                    <input type="number" inputMode="numeric" min="0" max="6" step="1" className="admin-control"
+                      value={form.runs ?? ''} onChange={(e) => set('runs', e.target.value)} />
+                  </label>
+                )}
                 <div style={{ display: 'flex', gap: 8 }}>
-                  <button type="button" className="admin-button" disabled={disabled || incomplete || !form.dismissedId || form.runs === ''}
+                  <button type="button" className="admin-button" disabled={disabled || incomplete || !form.dismissedId || (runsAllowed && !/^[0-6]$/.test(String(form.runs)))}
                     onClick={save}>Save</button>
                   <button type="button" className="admin-button" onClick={() => setEditingId(null)}>Cancel</button>
                 </div>
@@ -2421,7 +2458,9 @@ function AdminScoring({ token, teams, players, matches, innings, results, delive
           awardKey={`match:${selectedMatch.id}`} label="Man of the Match"
           rows={getStatRows(
             deliveries.filter((ball) => matchInnings.some((item) => item.id === ball.innings_id)),
-            players.filter((player) => [selectedMatch.team1_id, selectedMatch.team2_id].includes(player.team_id)),
+            players.filter((player) => [selectedMatch.team1_id, selectedMatch.team2_id].includes(player.team_id) &&
+              deliveries.some((ball) => matchInnings.some((item) => item.id === ball.innings_id) &&
+                [ball.striker_id, ball.non_striker_id, ball.bowler_id, ball.fielder_id, ball.dismissed_player_id].includes(player.id))),
             // jeetne wali team ke players upar, phir haari hui team ke
             innings).sort((a, b) => {
               const winnerId = results.find((item) => item.match_id === selectedMatch.id)?.winner_team_id
@@ -2484,23 +2523,24 @@ function DeleteSeasonData({ token, seasons, onRefresh }) {
   const [open, setOpen] = useState(false)
   const [seasonId, setSeasonId] = useState('')
   const [busy, setBusy] = useState(false)
+  const [deleteBackup, setDeleteBackup] = useState(false)
   const [message, messageError, showMessage] = useMessage()
   const season = seasons.find((item) => String(item.id) === seasonId)
 
   async function deleteSeason() {
     if (!season || busy) return
-    const typed = window.prompt(`"${season.season_name}" ka SARA data permanently delete hoga (teams, players, matches, scores). Confirm karne ke liye DELETE likhiye.`)
+    const typed = window.prompt(`All data of "${season.season_name}" will be permanently deleted (teams, players, matches, scores and auction stats). Type DELETE to confirm.`)
     if (typed === null) return
-    if (typed.trim() !== 'DELETE') return showMessage('Delete cancel hua. DELETE sahi se likhiye.', true)
+    if (typed.trim() !== 'DELETE') return showMessage('Delete cancelled. Type DELETE exactly.', true)
 
     setBusy(true)
     showMessage('')
     try {
-      await callRpc('cricket_admin_delete_season_data', { p_token: token, p_season_id: seasonId }, 'Unable to delete season data.')
+      await callRpc('cricket_admin_delete_season_with_stats', { p_token: token, p_season_id: seasonId, p_delete_backup: deleteBackup }, 'Unable to delete season data.')
       setSeasonId('')
       setOpen(false)
       await onRefresh()
-      showMessage(`${season.season_name} ka data delete ho gaya.`)
+      showMessage(`${season.season_name} data deleted.`)
     } catch (err) {
       showMessage(err.message || 'Unable to delete season data.', true)
     } finally {
@@ -2511,19 +2551,25 @@ function DeleteSeasonData({ token, seasons, onRefresh }) {
   return (
     <div className="admin-box" style={{ maxWidth: 850, textAlign: 'left', marginTop: 18 }}>
       <button type="button" style={dangerButtonStyle} disabled={busy}
-        onClick={() => { setOpen(!open); setSeasonId(''); showMessage('') }}>
+        onClick={() => { setOpen(!open); setSeasonId(''); setDeleteBackup(false); showMessage('') }}>
         {open ? 'Cancel' : 'Delete All Data'}
       </button>
       {open && (
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 12 }}>
-          <select value={seasonId} onChange={(e) => setSeasonId(e.target.value)} className="admin-control" disabled={busy}>
-            <option value="">Season select karein</option>
+          <select value={seasonId} onChange={(e) => { setSeasonId(e.target.value); setDeleteBackup(false) }} className="admin-control" disabled={busy}>
+            <option value="">Select season</option>
             {seasons.map((item) => <option key={item.id} value={String(item.id)}>{item.season_name}</option>)}
           </select>
           <button type="button" onClick={deleteSeason} disabled={!season || busy}
             style={{ ...dangerButtonStyle, ...(!season || busy ? disabledButtonStyle : {}) }}>
             {busy ? 'Deleting...' : 'Delete Season Data'}
           </button>
+          <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start', gap: 10, width: '100%', padding: '10px 12px', border: '1px solid #e5e7eb', borderRadius: 9, background: '#f7f8fa', color: '#1f2937', textAlign: 'left', boxSizing: 'border-box', cursor: 'pointer' }}>
+            <input type="checkbox" checked={deleteBackup} disabled={busy}
+              style={{ width: 18, height: 18, minWidth: 18, margin: 0, padding: 0, flex: '0 0 18px' }}
+              onChange={(e) => setDeleteBackup(e.target.checked)} />
+            Also delete from backup table (test data only)
+          </label>
         </div>
       )}
       <MessageBox message={message} isError={messageError} style={{ marginTop: 10 }} />
@@ -3256,7 +3302,7 @@ function AdminDashboard({ token, activeSeason, seasons, teams, players, matches,
         )}
         <MessageBox message={message} isError={messageError} style={{ marginTop: 18, padding: 12, lineHeight: 1.5 }} />
       </div>
-      <DeleteSeasonData token={token} seasons={seasons} onRefresh={onRefresh} />
+      {showTeams && <DeleteSeasonData token={token} seasons={seasons} onRefresh={onRefresh} />}
     </section>
   )
 }
@@ -3271,6 +3317,70 @@ const DATA_CACHE_KEY = 'tpl_cricket_data_cache'
 const readDataCache = () => {
   try { return JSON.parse(localStorage.getItem(DATA_CACHE_KEY)) || {} } catch { return {} }
 }
+
+const borderStyles = `
+.app input[type="checkbox"], .app input[type="radio"] {
+  width: 18px; height: 18px; min-width: 18px; margin: 0; padding: 0; flex: 0 0 auto;
+}
+.content-section, .admin-panel-section, .match-details-page {
+  border: 1px solid rgba(100, 116, 139, .35);
+  border-radius: 16px;
+  padding: clamp(12px, 2.5vw, 24px);
+  margin-bottom: 20px;
+  box-sizing: border-box;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, .08);
+}
+.admin-box, .match-card, .team-card, .innings-scorecard, .innings-summary,
+.recent-balls-section, .empty-state, .admin-login-card, .table-wrapper {
+  border: 1px solid rgba(100, 116, 139, .4);
+  border-radius: 12px;
+  box-sizing: border-box;
+}
+.admin-box, .innings-scorecard, .recent-balls-section, .empty-state { padding: 14px; }
+.innings-scorecard { background: #fff !important; color: #1f2937 !important; }
+.innings-scorecard .innings-heading, .innings-scorecard th {
+  background: #f3f4f6 !important; color: #1f2937 !important;
+}
+.innings-scorecard .innings-heading * { color: #1f2937 !important; }
+.innings-scorecard td { background: #fff !important; color: #1f2937 !important; border-bottom: 1px solid #eef0f3; }
+.innings-scorecard h4 { margin: 16px 0 8px; }
+.innings-scorecard .innings-summary {
+  display: flex !important; justify-content: space-between; align-items: center; gap: 12px;
+  position: static !important; margin: 10px 0 0 !important; padding: 10px 12px !important;
+  background: #f7f8fa !important; color: #1f2937 !important;
+}
+.admin-box + .admin-box, .innings-scorecard + .innings-scorecard { margin-top: 12px; }
+.content-section:has(.match-details-page) {
+  border: 0 !important; box-shadow: none !important; padding: 0 !important;
+}
+.match-details-page {
+  border: 1px solid rgba(100, 116, 139, .4) !important; border-radius: 16px !important;
+  padding: 12px !important; box-sizing: border-box; margin-bottom: 20px;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, .08) !important;
+}
+.content-section .match-details-page { background: transparent !important; }
+.match-details-page .innings-scorecard {
+  border: 1px solid rgba(100, 116, 139, .4) !important; border-radius: 12px !important;
+  padding: 12px !important; box-shadow: none !important;
+}
+.match-details-page .innings-scorecard .innings-heading {
+  border: 1px solid #e5e7eb !important; border-radius: 9px !important; padding: 10px 12px !important;
+}
+.match-details-page .innings-scorecard .table-wrapper {
+  border: 1px solid #e5e7eb !important; border-radius: 9px !important;
+}
+.team-card > img {
+  width: 100% !important; height: 160px !important; object-fit: contain !important;
+  object-position: center; background: #fff; padding: 8px; box-sizing: border-box;
+}
+.team-player-list .team-player-row {
+  display: grid !important; grid-template-columns: minmax(0, 1fr) 48px 88px;
+  gap: 8px; align-items: center; text-align: left;
+}
+.team-player-list .team-player-row span { margin: 0 !important; float: none !important; overflow-wrap: anywhere; }
+.team-player-list .team-player-row span:nth-child(2) { text-align: center; }
+.team-player-list .team-player-row span:nth-child(3) { text-align: right; }
+`
 
 function App() {
   const [cache] = useState(readDataCache)
@@ -3804,10 +3914,8 @@ function App() {
 
         <SuperOverScorecards match={match} teams={teams} players={players} />
 
-        {[...getMatchInnings(innings, match.id)].reverse().map((inningsItem) => (
-          <InningsScorecard key={inningsItem.id} inningsItem={inningsItem}
-            deliveries={deliveries} players={players} teams={teams} />
-        ))}
+        <InningsTabs inningsList={getMatchInnings(innings, match.id)} deliveries={deliveries}
+          players={players} teams={teams} startLatest />
       </div>
     ))
   }
@@ -3916,8 +4024,9 @@ function App() {
                     <p>{teamPlayers.length} players</p>
                     <div className="team-player-list">
                       {teamPlayers.map((player) => (
-                        <div key={player.id}>
-                          {player.jersey_number ? `#${player.jersey_number} ` : ''}{player.player_name}
+                        <div key={player.id} className="team-player-row">
+                          <span>{player.player_name}</span>
+                          <span>{player.jersey_number ? `#${player.jersey_number}` : ''}</span>
                           <span>{player.player_role}</span>
                         </div>
                       ))}
@@ -3974,6 +4083,7 @@ function App() {
   return (
     <ExtrasContext.Provider value={matchExtras}>
     <div className="app">
+      <style>{borderStyles}</style>
       <header className="site-header">
         <div className="header-inner">
           <div className="brand">
