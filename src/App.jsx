@@ -855,10 +855,21 @@ function getPlayerStats(deliveries, players) {
   return Object.values(stats)
 }
 
+// A tied regulation match is final for awards only after the tie is confirmed
+// or the Super Over has a winner.
+function isMatchFinalForAward(match, matchInnings, superOver) {
+  if (match?.status !== 'Completed' || superOver?.status === 'live') return false
+  if (!isTiedMatch(match, matchInnings)) return true
+  return superOver?.status === 'tied' ||
+    (superOver?.status === 'done' && Boolean(superOver.winnerId))
+}
+
 // sirf admin ka save kiya hua Man of the Match
-function usePlayerOfMatch(match, players) {
-  const id = useContext(ExtrasContext).awards?.[`match:${match.id}`]
-  return match.status === 'Completed' ? players.find((player) => player.id === id) || null : null
+function usePlayerOfMatch(match, players, matchInnings) {
+  const { awards, extras } = useContext(ExtrasContext)
+  const id = awards?.[`match:${match.id}`]
+  return isMatchFinalForAward(match, matchInnings, extras[match.id]?.super_over)
+    ? players.find((player) => player.id === id) || null : null
 }
 
 // points ke hisaab se sorted (points column nahi dikhate)
@@ -958,7 +969,7 @@ function MatchCard({ match, teams, innings, results, deliveries, players, onClic
   const matchInnings = getMatchInnings(innings, match.id)
   const result = results.find((item) => item.match_id === match.id)
   const firstInnings = matchInnings.find((item) => item.innings_number === 1)
-  const best = usePlayerOfMatch(match, players)
+  const best = usePlayerOfMatch(match, players, matchInnings)
   const isMatchTied = useTieChecker()
   const tied = isMatchTied(match, matchInnings)
   const tossText = getTossText(match, teams)
@@ -1007,7 +1018,6 @@ function MatchCard({ match, teams, innings, results, deliveries, players, onClic
 
       {result?.result_description && <div className="match-result-text">{result.result_description}</div>}
       {best && <div style={{ marginTop: 8, fontSize: 12, fontWeight: 700 }}>⭐ Man of the Match: {best.player_name}</div>}
-      {/* {onClick && <span className="match-view-link">View Scorecard →</span>} */}
     </Card>
   )
 }
@@ -1025,7 +1035,7 @@ function getResultText(match, matchInnings, result, teams, players) {
   }
 
   const teamSize = players.filter((player) => player.team_id === winnerId).length
-  const wickets = Math.max(1, Math.min(10, teamSize - 1) - Number(second.wickets))
+  const wickets = Math.max(1, Math.min(match.total_wickets || 10, teamSize - 1) - Number(second.wickets))
   const balls = Math.max(0, Number(match.total_overs) * 6 - Number(second.legal_balls))
   return `${winner} won by ${wickets} ${wickets === 1 ? 'wicket' : 'wickets'} (${balls} ${balls === 1 ? 'ball' : 'balls'} remaining)`
 }
@@ -1089,7 +1099,7 @@ function LiveScoreBox({ match, teams, innings, results, deliveries, players }) {
   const chasing = current?.innings_number === 2
   const rowStyle = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }
 
-  const best = usePlayerOfMatch(match, players)
+  const best = usePlayerOfMatch(match, players, matchInnings)
 
   return (
     <>
@@ -1265,7 +1275,7 @@ function MatchDetails({ match, teams, innings, results, deliveries, players, onB
   const isMatchTied = useTieChecker()
   const tied = isMatchTied(match, matchInnings)
 
-  const best = usePlayerOfMatch(match, players)
+  const best = usePlayerOfMatch(match, players, matchInnings)
 
   return (
     <div className="match-details-page">
@@ -1328,7 +1338,7 @@ function getLeagueTable(rows, matches, innings, results, players) {
       const bowling = table[item.bowling_team_id]
       if (!batting || !bowling) return
       const teamSize = players.filter((player) => player.team_id === item.batting_team_id).length
-      const allOut = Number(item.wickets) >= Math.min(10, teamSize - 1)
+      const allOut = Number(item.wickets) >= Math.min(match.total_wickets || 10, teamSize - 1)
       const balls = allOut ? Number(match.total_overs) * 6 : Number(item.legal_balls || 0)
       batting.scored += Number(item.total_runs || 0)
       batting.faced += balls
@@ -1751,6 +1761,7 @@ function BallEditor({ balls, players, disabled, onSave }) {
 }
 
 function AdminScoring({ token, teams, players, matches, innings, results, deliveries, onRefreshLive, onBeginWrite, onEndWrite }) {
+  const { extras: matchExtras } = useContext(ExtrasContext)
   const isMatchTied = useTieChecker()
   const [selectedMatchId, setSelectedMatchId] = useState('')
   const [tossWinnerId, setTossWinnerId] = useState('')
@@ -1766,6 +1777,7 @@ function AdminScoring({ token, teams, players, matches, innings, results, delive
   const [wicketRuns, setWicketRuns] = useState(0)
   const [noBallRuns, setNoBallRuns] = useState('0')
   const [oversInput, setOversInput] = useState('10')
+  const [wicketsInput, setWicketsInput] = useState('10')
   const [busy, setBusy] = useState(false)
   const [restartBusy, setRestartBusy] = useState(false)
   const [message, messageError, showResult] = useMessage()
@@ -1893,7 +1905,8 @@ function AdminScoring({ token, teams, players, matches, innings, results, delive
 
   useEffect(() => {
     setOversInput(String(selectedMatch?.total_overs || 10))
-  }, [selectedMatchId, selectedMatch?.total_overs])
+    setWicketsInput(String(selectedMatch?.total_wickets || 10))
+  }, [selectedMatchId, selectedMatch?.total_overs, selectedMatch?.total_wickets])
 
   const resetPlayers = () => { setStrikerId(''); setNonStrikerId(''); setBowlerId('') }
 
@@ -2014,6 +2027,9 @@ function AdminScoring({ token, teams, players, matches, innings, results, delive
     const overs = Number(oversInput)
     if (!Number.isInteger(overs) || overs < 1) return showResult('Overs must be a positive whole number.', true)
 
+    const wickets = Number(wicketsInput)
+    if (!Number.isInteger(wickets) || wickets < 2 || wickets > 10) return showResult('Wickets must be between 2 and 10.', true)
+
     // Start action ko ek hi primary save request me rakho. Match save hote hi
     // success state dikhao; live data refresh background me chalega.
     const matchId = selectedMatch.id
@@ -2026,6 +2042,14 @@ function AdminScoring({ token, teams, players, matches, innings, results, delive
           p_match_id: matchId,
           p_total_overs: overs,
         }, 'Unable to update overs.')
+      }
+
+      if (wickets !== Number(selectedMatch.total_wickets || 10)) {
+        await callRpc('cricket_admin_update_match_wickets', {
+          p_token: token,
+          p_match_id: matchId,
+          p_wickets: wickets,
+        }, 'Unable to update wickets.')
       }
 
       await callRpc('cricket_admin_start_match', {
@@ -2099,6 +2123,10 @@ function AdminScoring({ token, teams, players, matches, innings, results, delive
   async function recordBall({ batterRuns = 0, extrasType = 'none', extrasRuns = 0, wicket = null }) {
     if (!currentInnings || !strikerId || !nonStrikerId || !bowlerId) {
       return showResult('Select striker, non-striker and bowler before scoring.', true)
+    }
+    const wicketLimit = Number(selectedMatch?.total_wickets || 10)
+    if (Number(currentInnings.wickets || 0) >= wicketLimit) {
+      return showResult('Wicket limit reached. Refresh the match to continue.', true)
     }
     if (strikerId === nonStrikerId) return showResult('Striker and non-striker must be different.', true)
     if (wicket && !dismissedId) return showResult('Select the dismissed batter.', true)
@@ -2299,11 +2327,18 @@ function AdminScoring({ token, teams, players, matches, innings, results, delive
               <p style={{ padding: 12, borderRadius: 8, background: '#edf8f1', color: '#21834c', fontSize: 13, fontWeight: 700, margin: 0 }}>
                 {getTossText(selectedMatch, teams)}
               </p>
-              <label className="admin-label">
-                Match Overs
-                <input type="number" min="1" step="1" value={oversInput}
-                  onChange={(e) => setOversInput(e.target.value)} className="admin-control" />
-              </label>
+              <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 12 }}>
+                <label className="admin-label">
+                  Overs
+                  <input type="number" min="1" step="1" value={oversInput}
+                    onChange={(e) => setOversInput(e.target.value)} className="admin-control" />
+                </label>
+                <label className="admin-label">
+                  Wickets
+                  <input type="number" min="2" max="10" step="1" value={wicketsInput}
+                    onChange={(e) => setWicketsInput(e.target.value)} className="admin-control" />
+                </label>
+              </div>
               {playerSelects('Opening Bowler')}
               <button type="button" onClick={startMatch} disabled={busy || !strikerId || !nonStrikerId || !bowlerId}
                 className="admin-button">
@@ -2473,7 +2508,7 @@ function AdminScoring({ token, teams, players, matches, innings, results, delive
           )}
         </div>
       )}
-      {selectedMatch?.status === 'Completed' && (
+      {selectedMatch && isMatchFinalForAward(selectedMatch, matchInnings, matchExtras[selectedMatch.id]?.super_over) && (
         <AwardPicker key={`award-${selectedMatch.id}`} token={token} teams={teams}
           awardKey={`match:${selectedMatch.id}`} label="Man of the Match"
           rows={getStatRows(
@@ -2597,7 +2632,7 @@ function DeleteSeasonData({ token, seasons, onRefresh }) {
   )
 }
 
-function AdminDashboard({ token, activeSeason, seasons, teams, players, matches, innings, results, deliveries, onRefresh, onRefreshLive, onBeginWrite, onEndWrite, onLogout }) {
+function AdminDashboard({ token, activeSeason, seasons, teams, players, matches, innings, results, deliveries, dataReady, onRefresh, onRefreshLive, onBeginWrite, onEndWrite, onLogout }) {
   const [seasonNumberInput, setSeasonNumberInput] = useState('')
   const [savingSeason, setSavingSeason] = useState(false)
   const [importing, setImporting] = useState(false)
@@ -2628,10 +2663,17 @@ function AdminDashboard({ token, activeSeason, seasons, teams, players, matches,
   const [actionLoading, setActionLoading] = useState(false)
   const [message, messageError, showMessage] = useMessage()
   const [matchesPerPair, setMatchesPerPair] = useState('1')
+  const [scheduleOvers, setScheduleOvers] = useState('10')
+  const [scheduleWickets, setScheduleWickets] = useState('10')
     const [showTeams, setShowTeams] = useState(false)
   const [schedulePreview, setSchedulePreview] = useState(null)
+  const [showAddTeam, setShowAddTeam] = useState(false)
+  const [newTeamName, setNewTeamName] = useState('')
+  const [newTeamLogo, setNewTeamLogo] = useState(null)
+  const [addingTeam, setAddingTeam] = useState(false)
   const [generatingSchedule, setGeneratingSchedule] = useState(false)
   const [savingSchedule, setSavingSchedule] = useState(false)
+  const [restartingSchedule, setRestartingSchedule] = useState(false)
 
   const ongoingSeason = activeSeason?.status === 'ongoing' ? activeSeason : null
   const seasonNumbers = seasons.map((season) => getSeasonNumber(season.season_name)).filter((number) => number !== null)
@@ -2928,6 +2970,14 @@ function AdminDashboard({ token, activeSeason, seasons, teams, players, matches,
     if (!ongoingSeason) return showMessage('Create or select an ongoing season first.', true)
     if (teams.length < 2) return showMessage('Import at least two teams before generating a schedule.', true)
 
+    const wickets = Number(scheduleWickets)
+    const overs = Number(scheduleOvers)
+    if (!Number.isInteger(wickets) || wickets < 2 || wickets > 10) {
+      return showMessage('Wickets must be between 2 and 10.', true)
+    }
+    if (!Number.isInteger(overs) || overs < 1) {
+      return showMessage('Overs must be a positive whole number.', true)
+    }
     const count = Number(matchesPerPair)
     if (!Number.isInteger(count) || count < 1) return showMessage('Enter a valid positive number of matches per team pair.', true)
 
@@ -2946,15 +2996,46 @@ function AdminDashboard({ token, activeSeason, seasons, teams, players, matches,
     }
   }
 
+  async function restartSchedule() {
+    if (!ongoingSeason || restartingSchedule || savingSchedule) return
+    if (!window.confirm(
+      'Reset the entire League schedule?\n\nAll League fixtures and their scores, results, tosses and match extras will be permanently deleted. Teams and players will remain. You can then generate a new schedule with different matches per pair, overs and wickets.'
+    )) return
+
+    setRestartingSchedule(true)
+    showMessage('')
+    try {
+      const result = await callRpc('cricket_admin_reset_league_schedule', {
+        p_token: token,
+        p_season_id: ongoingSeason.id,
+      }, 'Unable to reset League schedule.')
+      setSchedulePreview(null)
+      await onRefresh()
+      showMessage(`League schedule reset. ${result?.matches_deleted ?? 0} fixtures removed. Set the new rules and select Schedule Teams.`)
+    } catch (err) {
+      showMessage(err.message || 'Unable to reset League schedule.', true)
+    } finally {
+      setRestartingSchedule(false)
+    }
+  }
+
   async function confirmCreateSchedule() {
-    if (!schedulePreview || !ongoingSeason || savingSchedule) return
+    if (!schedulePreview || !ongoingSeason || savingSchedule || restartingSchedule) return
+    const wickets = Number(scheduleWickets)
+    const overs = Number(scheduleOvers)
+    if (!Number.isInteger(wickets) || wickets < 2 || wickets > 10 ||
+        !Number.isInteger(overs) || overs < 1) {
+      return showMessage('Enter valid overs and wickets (2–10).', true)
+    }
     if (!window.confirm(`Create ${schedulePreview.fixtures.length} League matches for ${ongoingSeason.season_name}? Existing matches will be preserved.`)) return
 
     await run(setSavingSchedule, 'Unable to create schedule.', async () => {
-      const data = await callRpc('cricket_admin_create_schedule', {
+      const data = await callRpc('cricket_admin_create_schedule_with_rules', {
         p_token: token,
         p_season_id: ongoingSeason.id,
         p_matches_per_pair: schedulePreview.matchesPerPair,
+        p_overs: Number(scheduleOvers),
+        p_wickets: Number(scheduleWickets),
         p_fixtures: schedulePreview.fixtures.map((fixture) => ({
           team1_id: fixture.team1_id,
           team2_id: fixture.team2_id,
@@ -2964,6 +3045,52 @@ function AdminDashboard({ token, activeSeason, seasons, teams, players, matches,
       setSchedulePreview(null)
       await onRefresh()
       showMessage(`${data?.matches_created ?? schedulePreview.fixtures.length} League matches created successfully.`)
+    })
+  }
+
+  async function addTeam(event) {
+    event.preventDefault()
+    if (controlLocked || !ongoingSeason) return
+    const name = newTeamName.trim()
+    if (!name) return showMessage('Team name cannot be empty.', true)
+    if (newTeamLogo && (!['image/jpeg', 'image/png', 'image/webp'].includes(newTeamLogo.type) || newTeamLogo.size > 5 * 1024 * 1024)) {
+      return showMessage('Logo must be a JPG, PNG or WebP image up to 5 MB.', true)
+    }
+
+    await run(setAddingTeam, 'Unable to add team.', async () => {
+      const teamId = await callRpc('cricket_admin_add_team', {
+        p_token: token,
+        p_season_id: ongoingSeason.id,
+        p_team_name: name,
+      }, 'Unable to add team.')
+
+      // team ban chuki hai, logo fail ho to bhi team rahegi
+      let logoError = ''
+      if (newTeamLogo) {
+        try {
+          const safeFileName = newTeamLogo.name.replace(/[^a-zA-Z0-9._-]/g, '-')
+          const path = `${ongoingSeason.id}/${teamId}/${Date.now()}-${safeFileName}`
+          const { error: uploadError } = await supabase.storage
+            .from('team-logos')
+            .upload(path, newTeamLogo, { upsert: true, contentType: newTeamLogo.type })
+          if (uploadError) throw uploadError
+          const { data: publicData } = supabase.storage.from('team-logos').getPublicUrl(path)
+          await callRpc('cricket_admin_edit_team', {
+            p_token: token,
+            p_team_id: teamId,
+            p_team_name: name,
+            p_logo_url: publicData.publicUrl,
+          })
+        } catch (err) {
+          logoError = err.message
+        }
+      }
+
+      setShowAddTeam(false)
+      setNewTeamName('')
+      setNewTeamLogo(null)
+      await onRefresh()
+      showMessage(logoError ? `Team added, but logo was not saved: ${logoError}` : 'Team added successfully.', Boolean(logoError))
     })
   }
 
@@ -3006,7 +3133,7 @@ function AdminDashboard({ token, activeSeason, seasons, teams, players, matches,
 
       <div className="admin-dashboard-card" style={{ maxWidth: 850, textAlign: 'left', padding: 25 }}>
             <div style={{ display: showTeams ? 'none' : 'block' }}>
-        <AdminScoring
+        {dataReady ? <AdminScoring
           results={results}
           token={token}
           teams={teams}
@@ -3017,13 +3144,20 @@ function AdminDashboard({ token, activeSeason, seasons, teams, players, matches,
           onRefreshLive={onRefreshLive}
           onBeginWrite={onBeginWrite}
           onEndWrite={onEndWrite}
-        />
+        /> : <div className="empty-state">Loading match deliveries...</div>}
 
         </div>
 
         <div style={{ display: showTeams ? 'block' : 'none' }}>
         <div className="admin-box">
-          <h3 style={{ fontSize: 17, marginBottom: 8 }}>League Schedule Generator</h3>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginBottom: 8 }}>
+            <h3 style={{ fontSize: 17, margin: 0 }}>League Schedule Generator</h3>
+            <button type="button" onClick={restartSchedule}
+              disabled={!ongoingSeason || restartingSchedule || savingSchedule || actionLoading}
+              style={{ ...adminButtonStyle, ...(!ongoingSeason || restartingSchedule || savingSchedule || actionLoading ? disabledButtonStyle : {}) }}>
+              {restartingSchedule ? 'Restarting...' : 'Restart Schedule'}
+            </button>
+          </div>
           <p style={{ fontSize: 12, color: '#78849a', lineHeight: 1.6 }}>
             Set how many times each pair plays.
           </p>
@@ -3034,6 +3168,18 @@ function AdminDashboard({ token, activeSeason, seasons, teams, players, matches,
               <input type="number" min="1" step="1" value={matchesPerPair}
                 onChange={(e) => { setMatchesPerPair(e.target.value); setSchedulePreview(null) }}
                 className="admin-control" style={{ width: 170 }} disabled={!ongoingSeason || teams.length < 2} />
+            </label>
+            <label style={{ display: 'grid', gap: 7, fontSize: 12, fontWeight: 700 }}>
+              Overs
+              <input type="number" min="1" step="1" value={scheduleOvers}
+                onChange={(e) => { setScheduleOvers(e.target.value); setSchedulePreview(null) }}
+                className="admin-control" style={{ width: 80 }} disabled={!ongoingSeason || teams.length < 2} />
+            </label>
+            <label style={{ display: 'grid', gap: 7, fontSize: 12, fontWeight: 700 }}>
+              Wickets
+              <input type="number" min="2" max="10" step="1" value={scheduleWickets}
+                onChange={(e) => { setScheduleWickets(e.target.value); setSchedulePreview(null) }}
+                className="admin-control" style={{ width: 80 }} disabled={!ongoingSeason || teams.length < 2} />
             </label>
             <button type="button" onClick={createSchedulePreview}
               disabled={!ongoingSeason || teams.length < 2 || generatingSchedule || savingSchedule}
@@ -3110,6 +3256,11 @@ function AdminDashboard({ token, activeSeason, seasons, teams, players, matches,
               <h3 style={{ fontSize: 17, margin: 0 }}>Imported Teams</h3>
               <p style={{ fontSize: 12, color: '#78849a', marginTop: 6 }}>{teams.length} teams · {players.length} players</p>
             </div>
+            <button type="button" className="admin-button" onClick={() => setShowAddTeam(!showAddTeam)}
+              disabled={controlLocked || !ongoingSeason}
+              style={controlLocked || !ongoingSeason ? disabledButtonStyle : undefined}>
+              {showAddTeam ? 'Cancel' : 'Add Team'}
+            </button>
             <button onClick={deleteAllTeams} disabled={allDeleteBlocked || actionLoading}
               style={{ ...dangerButtonStyle, ...(allDeleteBlocked ? disabledButtonStyle : {}) }}>
               {actionLoading ? 'Please wait...' : 'Delete All Teams'}
@@ -3122,6 +3273,24 @@ function AdminDashboard({ token, activeSeason, seasons, teams, players, matches,
               {isLocked ? 'Unlock' : 'Lock'}
             </button>
           </div>
+
+          {showAddTeam && !controlLocked && (
+            <form onSubmit={addTeam} style={{ display: 'grid', gap: 10, marginTop: 15, padding: 13, background: '#f4f6fa', borderRadius: 8 }}>
+              <label style={{ fontSize: 11, fontWeight: 700 }}>
+                Team Name
+                <input type="text" value={newTeamName} onChange={(e) => setNewTeamName(e.target.value)}
+                  className="admin-control" disabled={addingTeam} />
+              </label>
+              <label style={{ fontSize: 11, fontWeight: 700 }}>
+                Team Logo (optional)
+                <input type="file" accept="image/jpeg,image/png,image/webp" disabled={addingTeam}
+                  onChange={(e) => setNewTeamLogo(e.target.files?.[0] || null)} className="admin-control" />
+              </label>
+              <button type="submit" className="admin-button" disabled={addingTeam || !newTeamName.trim()}>
+                {addingTeam ? 'Saving...' : 'Save Team'}
+              </button>
+            </form>
+          )}
 
           {matches.length > 0 && !isLocked && (
             <p style={{ color: '#9a6500', fontSize: 11, marginTop: 10 }}>
@@ -3423,6 +3592,7 @@ function App() {
   const [cache] = useState(readDataCache)
   const matchExtras = useMatchExtras()
   const [synced, setSynced] = useState(false)
+  const [coreReady, setCoreReady] = useState(false)
   const [activePage, setActivePage] = useState(() => {
     const savedPage = localStorage.getItem(ACTIVE_PAGE_KEY)
     return [...navigation, 'Admin'].includes(savedPage) ? savedPage : 'Live Score'
@@ -3581,7 +3751,7 @@ function App() {
       // Admin action ke baad sirf usi match ka data fetch karo.
       // Background polling ke waqt existing all-match refresh behavior same rahega.
       const matchQuery = supabase.from('cricket_matches')
-        .select('id, season_id, match_number, stage, match_title, team1_id, team2_id, scheduled_at, venue, total_overs, status, toss_winner_team_id, toss_decision')
+        .select('id, season_id, match_number, stage, match_title, team1_id, team2_id, scheduled_at, venue, total_overs, total_wickets, status, toss_winner_team_id, toss_decision')
       const resultQuery = supabase.from('cricket_match_results')
         .select('id, match_id, winner_team_id, result_type, result_description, completed_at')
       const inningsQuery = supabase.from('cricket_innings').select('*')
@@ -3677,6 +3847,7 @@ function App() {
       setPointsTable([])
       setDeliveries([])
       setPlayers([])
+      setCoreReady(true)
       setSynced(true)
       setLoading(false)
       return
@@ -3693,7 +3864,7 @@ function App() {
         .eq('season_id', selectedSeason.id).order('team_name'),
 
       supabase.from('cricket_matches')
-        .select('id, season_id, match_number, stage, match_title, team1_id, team2_id, scheduled_at, venue, total_overs, status, toss_winner_team_id, toss_decision')
+        .select('id, season_id, match_number, stage, match_title, team1_id, team2_id, scheduled_at, venue, total_overs, total_wickets, status, toss_winner_team_id, toss_decision')
         .eq('season_id', selectedSeason.id)
         .order('match_number', { ascending: true, nullsFirst: false }),
 
@@ -3726,6 +3897,7 @@ function App() {
       setInnings([])
       setResults([])
       setDeliveries([])
+      setCoreReady(true)
       setSynced(true)
       setLoading(false)
       return
@@ -3756,6 +3928,11 @@ function App() {
 
     const inningsList = inningsData || []
     if (liveApplied.current.seq <= seq) setResults(resultData || [])
+
+    // Navigation and the dashboard can render before all ball-by-ball pages arrive.
+    if (canApply() && liveApplied.current.seq <= seq) setInnings(inningsList)
+    setCoreReady(true)
+    setLoading(false)
 
     const inningsIds = inningsList.map((item) => item.id)
     const { data: deliveryData, error: deliveryError } = inningsIds.length
@@ -3811,7 +3988,10 @@ function App() {
     if (!queuedLoad.current) {
       queuedLoad.current = runningLoad.current.then(() => {
         queuedLoad.current = null
-        runningLoad.current = loadData().catch(() => {})
+        runningLoad.current = loadData().catch((err) => {
+          setError(err?.message || 'Unable to load cricket data. Please try again.')
+          setLoading(false)
+        })
         return runningLoad.current
       })
     }
@@ -3904,7 +4084,7 @@ function App() {
 
     const inningsIds = getMatchInnings(innings, match.id).map((item) => item.id)
 
-    if (inningsIds.length) {
+    if (!synced && inningsIds.length) {
       const { data, error: deliveryError } = await fetchDeliveries(inningsIds)
 
       if (deliveryError) setError(deliveryError.message)
@@ -3961,10 +4141,22 @@ function App() {
     if (activePage === 'Admin') {
       if (adminChecking) return <div className="empty-state">Checking Admin session...</div>
       if (!adminToken) return <AdminLogin onLogin={handleAdminLogin} />
-      if (!synced) return <div className="empty-state">Loading latest data...</div>
+      if (!coreReady) return (
+        <div className="empty-state">
+          {error ? <><p>Unable to load latest data. {error}</p>
+            <button className="retry-button" onClick={refreshData}>Try Again</button></>
+            : 'Loading latest data...'}
+        </div>
+      )
 
       return (
+        <>
+        {!synced && error && <div className="error-state">
+          <p>Unable to load match deliveries. {error}</p>
+          <button className="retry-button" onClick={refreshData}>Try Again</button>
+        </div>}
         <AdminDashboard
+          dataReady={synced}
           results={shownResults}
           token={adminToken}
           activeSeason={activeSeason}
@@ -3980,6 +4172,7 @@ function App() {
           onEndWrite={endWrite}
           onLogout={handleAdminLogout}
         />
+        </>
       )
     }
 
