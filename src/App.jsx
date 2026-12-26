@@ -3339,6 +3339,23 @@ const readDataCache = () => {
 }
 
 const borderStyles = `
+.site-header .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.site-header .brand-logo {
+  width: 56px !important; height: 56px !important; flex: 0 0 56px;
+  padding: 0 !important; overflow: hidden; border-radius: 14px !important;
+  background: #000 !important; border: 1px solid rgba(255, 255, 255, .2) !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .3) !important;
+}
+.site-header .brand-logo img {
+  display: block; width: 100% !important; height: 100% !important;
+  object-fit: contain; object-position: center;
+}
+.site-header .brand { max-width: 100%; }
+.site-header .brand h3 {
+  flex: 1 1 auto; min-width: 0; margin: 0; max-width: none !important;
+  white-space: normal !important; overflow: visible !important; text-overflow: clip !important;
+  overflow-wrap: anywhere; line-height: 1.3; font-size: clamp(15px, 4.2vw, 20px) !important;
+}
 .app input[type="checkbox"], .app input[type="radio"] {
   width: 18px; height: 18px; min-width: 18px; margin: 0; padding: 0; flex: 0 0 auto;
 }
@@ -4109,7 +4126,7 @@ function App() {
           <div className="brand">
             <div className="brand-logo">
               <img src="/tpl-logo.png.jpg" alt="TPL logo"
-                style={{ width: '100%', height: '100%', objectFit: 'contain', borderRadius: 12 }} />
+                style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
             </div>
             <h3>
               Tawarewadi Premier League {new Date(
