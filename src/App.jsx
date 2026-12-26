@@ -360,6 +360,13 @@ const ExtrasContext = createContext({ extras: {} })
 const isTiedMatch = (match, matchInnings) => match?.status === 'Completed' && matchInnings.length === 2 &&
   Number(matchInnings[0].total_runs) === Number(matchInnings[1].total_runs)
 
+// tie match jiska winner super over se abhi nahi nikla
+const useTieChecker = () => {
+  const { extras } = useContext(ExtrasContext)
+  return (match, matchInnings) => isTiedMatch(match, matchInnings) && !extras[match.id]?.super_over?.winnerId
+}
+const tiedBadgeStyle = { background: '#fef3c7', color: '#854d0e' }
+
 // super over ko normal match jaisi innings aur deliveries me badalta hai
 function getSuperInnings(superOver, index) {
   const data = superOver.innings[index]
@@ -511,15 +518,20 @@ function SuperOverScorecards({ match, teams, players }) {
   const superOver = useSuperOver(match)
   if (!superOver) return null
 
-  return superOver.innings.map((item, index) => index).reverse().map((index) => {
-    const { inningsItem, balls } = getSuperInnings(superOver, index)
-    return (
-      <div key={index}>
-        <h3 style={{ margin: '18px 0 0', color: '#172d50', fontSize: 16 }}>Super Over</h3>
-        <InningsScorecard inningsItem={inningsItem} deliveries={balls} players={players} teams={teams} />
-      </div>
-    )
-  })
+  const list = superOver.innings.map((item, index) => getSuperInnings(superOver, index))
+
+  return (
+    <div>
+      <h3 style={{ margin: '18px 0 0', color: '#172d50', fontSize: 16 }}>Super Over</h3>
+      <InningsTabs
+        inningsList={list.map((item) => item.inningsItem)}
+        deliveries={list.flatMap((item) => item.balls)}
+        players={players}
+        teams={teams}
+        startLatest={superOver.status === 'live'}
+      />
+    </div>
+  )
 }
 
 function ExtrasAdmin({ token, match, matchInnings, teams, players, onRefreshLive }) {
@@ -947,6 +959,8 @@ function MatchCard({ match, teams, innings, results, deliveries, players, onClic
   const result = results.find((item) => item.match_id === match.id)
   const firstInnings = matchInnings.find((item) => item.innings_number === 1)
   const best = usePlayerOfMatch(match, players)
+  const isMatchTied = useTieChecker()
+  const tied = isMatchTied(match, matchInnings)
   const tossText = getTossText(match, teams)
   const showTossMessage =
     tossText &&
@@ -974,8 +988,8 @@ function MatchCard({ match, teams, innings, results, deliveries, players, onClic
         <span className="match-stage">
           {getStageLabel(match)}{match.match_number ? ` · Match ${match.match_number}` : ''}
         </span>
-        <span className={`status-badge ${statusClass(match.status)}`}>
-          {match.status === 'Upcoming' && match.toss_winner_team_id ? 'Toss Completed' : match.status}
+        <span className={`status-badge ${statusClass(match.status)}`} style={tied ? tiedBadgeStyle : undefined}>
+          {tied ? 'Match Tied' : match.status === 'Upcoming' && match.toss_winner_team_id ? 'Toss Completed' : match.status}
         </span>
       </div>
 
@@ -993,7 +1007,7 @@ function MatchCard({ match, teams, innings, results, deliveries, players, onClic
 
       {result?.result_description && <div className="match-result-text">{result.result_description}</div>}
       {best && <div style={{ marginTop: 8, fontSize: 12, fontWeight: 700 }}>⭐ Man of the Match: {best.player_name}</div>}
-      {onClick && <span className="match-view-link">View Scorecard →</span>}
+      {/* {onClick && <span className="match-view-link">View Scorecard →</span>} */}
     </Card>
   )
 }
@@ -1248,6 +1262,8 @@ function InningsTabs({ inningsList, deliveries, players, teams, startLatest = fa
 function MatchDetails({ match, teams, innings, results, deliveries, players, onBack }) {
   const matchInnings = getMatchInnings(innings, match.id)
   const result = results.find((item) => item.match_id === match.id)
+  const isMatchTied = useTieChecker()
+  const tied = isMatchTied(match, matchInnings)
 
   const best = usePlayerOfMatch(match, players)
 
@@ -1257,7 +1273,7 @@ function MatchDetails({ match, teams, innings, results, deliveries, players, onB
 
       <section className="match-detail-header">
         <span>{getStageLabel(match)} {match.match_number ? `· Match ${match.match_number}` : ''}</span>
-        <span className={`status-badge ${statusClass(match.status)}`}>{match.status}</span>
+        <span className={`status-badge ${statusClass(match.status)}`} style={tied ? tiedBadgeStyle : undefined}>{tied ? 'Match Tied' : match.status}</span>
         <h2>{getTeamName(teams, match.team1_id)} vs {getTeamName(teams, match.team2_id)}</h2>
         <p>{getMatchDate(match, matchInnings, result)}</p>
         <p>{match.total_overs} Overs</p>
@@ -1735,6 +1751,7 @@ function BallEditor({ balls, players, disabled, onSave }) {
 }
 
 function AdminScoring({ token, teams, players, matches, innings, results, deliveries, onRefreshLive, onBeginWrite, onEndWrite }) {
+  const isMatchTied = useTieChecker()
   const [selectedMatchId, setSelectedMatchId] = useState('')
   const [tossWinnerId, setTossWinnerId] = useState('')
   const [tossDecision, setTossDecision] = useState('Bat')
@@ -2224,15 +2241,18 @@ function AdminScoring({ token, teams, players, matches, innings, results, delive
         Select Match
         <select value={selectedMatchId} disabled={saving > 0} onChange={(event) => setSelectedMatchId(event.target.value)} className="admin-control">
           <option value="">Select match</option>
-          {sortedMatches.map((match) => (
-            <option key={match.id} value={match.id} style={match.status === 'Completed'
+          {sortedMatches.map((match) => {
+            const tied = isMatchTied(match, getMatchInnings(innings, match.id))
+            return (
+            <option key={match.id} value={match.id} style={tied ? tiedBadgeStyle : match.status === 'Completed'
               ? { background: '#e3f4e8', color: '#1d6b3a' }
               : match.status === 'Upcoming'
                 ? { background: '#fff', color: '#172033' }
                 : { background: '#fde8e8', color: '#a52d2d' }}>
-              {match.status === 'Completed' ? '✅' : match.status === 'Cancelled' ? '⛔' : match.status === 'Upcoming' ? '🕒' : '🔴'} Match {match.match_number || '—'} · {getStageLabel(match) !== 'League' ? `${getStageLabel(match)} · ` : ''}{getTeamName(teams, match.team1_id)} vs {getTeamName(teams, match.team2_id)} · {match.status}
+              {tied ? '🟡' : match.status === 'Completed' ? '✅' : match.status === 'Cancelled' ? '⛔' : match.status === 'Upcoming' ? '🕒' : '🔴'} Match {match.match_number || '—'} · {getStageLabel(match) !== 'League' ? `${getStageLabel(match)} · ` : ''}{getTeamName(teams, match.team1_id)} vs {getTeamName(teams, match.team2_id)} · {tied ? 'Match Tied' : match.status}
             </option>
-          ))}
+            )
+          })}
         </select>
       </label>
 
@@ -3989,7 +4009,7 @@ function App() {
         <>
           <section className="content-section">
             <div className="section-heading" style={{ justifyContent: 'flex-start' }}>
-              <span className="live-indicator" style={{ padding: '6px 14px', borderRadius: 20, background: '#fde8e8', color: '#8f1d1d', fontSize: 12 }}>● LIVE</span>
+              <span className="live-indicator" style={{ padding: '6px 14px', borderRadius: 20, background: '#dcfce7', color: '#166534', fontSize: 12 }}>● LIVE</span>
             </div>
             {/* ek hi box: live match, warna toss ho chuka agla match, warna pichla result */}
             {renderLiveMatches(liveMatches.length ? liveMatches
@@ -4043,7 +4063,7 @@ function App() {
     if (activePage === 'Matches' || activePage === 'Schedule') {
       return (
         <section className="content-section">
-          <div className="section-heading"><h2>Match Schedule</h2></div>
+          <div className="section-heading"><h2>Scorecards</h2></div>
           {renderMatchList(sortMatches(matches), 'No matches scheduled yet.')}
         </section>
       )
